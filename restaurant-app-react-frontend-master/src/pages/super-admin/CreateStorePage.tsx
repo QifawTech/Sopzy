@@ -1,0 +1,146 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Upload, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Breadcrumb } from "@/components/layout/Breadcrumb";
+import { toast } from "sonner";
+import { storeApi } from "@/lib/api";
+import { usePlans } from "@/lib/queries";
+import type { StoreType } from "@/types";
+
+export default function CreateStorePage() {
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [type, setType] = useState<StoreType>("restaurant");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [address, setAddress] = useState("");
+  const [adminUsername, setAdminUsername] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [logoBase64, setLogoBase64] = useState("");
+  const [planSlug, setPlanSlug] = useState("basic");
+  const [billingCycle, setBillingCycle] = useState("monthly");
+  const [menuFile, setMenuFile] = useState<File | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const { data: plansData } = usePlans(1, 50);
+
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => setLogoBase64(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmit = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (!name || !email || !phone || !address || !adminUsername || !adminPassword) {
+      toast.error("Please fill all required fields");
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const store = await storeApi.create({ name, type, email, phone, gstin, address, admin_username: adminUsername, admin_password: adminPassword, logo: logoBase64 || undefined, subscription: { plan_slug: planSlug, billing_cycle: billingCycle } });
+      if (menuFile) {
+        await storeApi.importMenuFile(store.id, menuFile);
+      }
+      toast.success("Store created successfully");
+      navigate("/admin/stores");
+    } catch {
+      toast.error("Failed to create store");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto space-y-6">
+      <Breadcrumb items={[{ label: "Admin" }, { label: "Stores", path: "/admin/stores" }, { label: "Create Store" }]} />
+      <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-card-border p-6 space-y-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Store Name *</label>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Type</label>
+            <select value={type} onChange={(e) => setType(e.target.value as StoreType)} className="w-full px-3 py-2.5 text-sm">
+              <option value="restaurant">Restaurant</option>
+              <option value="tea_shop">Tea Shop</option>
+              <option value="cafe">Cafe</option>
+              <option value="theatre">Theatre</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Email *</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Phone *</label>
+            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">GSTIN</label>
+            <input type="text" value={gstin} onChange={(e) => setGstin(e.target.value)} className="w-full px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Plan</label>
+            <select value={planSlug} onChange={(e) => setPlanSlug(e.target.value)} className="w-full px-3 py-2.5 text-sm">
+              {plansData?.items.map((plan) => (
+                <option key={plan._id} value={plan.slug}>{plan.name}</option>
+              ))}
+              {!plansData && <option value="basic">Basic</option>}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Billing Cycle</label>
+            <select value={billingCycle} onChange={(e) => setBillingCycle(e.target.value)} className="w-full px-3 py-2.5 text-sm">
+              <option value="monthly">Monthly</option>
+              <option value="annually">Annually</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-heading mb-1.5">Address *</label>
+          <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} className="w-full px-3 py-2.5 text-sm" />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Admin Username *</label>
+            <input type="text" value={adminUsername} onChange={(e) => setAdminUsername(e.target.value)} className="w-full px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Admin Password *</label>
+            <div className="relative">
+              <input type={showPassword ? "text" : "password"} value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} className="w-full px-3 py-2.5 text-sm pr-10" />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-subtle">
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Logo</label>
+            <label className="flex items-center gap-2 px-3 py-2.5 border border-card-border rounded-lg cursor-pointer hover:bg-muted-bg">
+              <Upload size={16} className="text-subtle" /><span className="text-sm text-subtle">{logoBase64 ? "Change" : "Upload"}</span>
+              <input type="file" accept="image/*" onChange={handleLogoChange} className="hidden" />
+            </label>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Menu File</label>
+            <label className="flex items-center gap-2 px-3 py-2.5 border border-card-border rounded-lg cursor-pointer hover:bg-muted-bg">
+              <Upload size={16} className="text-subtle" /><span className="text-sm text-subtle truncate">{menuFile ? menuFile.name : "Upload"}</span>
+              <input type="file" accept=".csv,.xlsx,.xls" onChange={(e) => setMenuFile(e.target.files?.[0] || null)} className="hidden" />
+            </label>
+          </div>
+        </div>
+        <button type="submit" disabled={isLoading} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-coral text-white font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
+          {isLoading ? <Loader2 size={16} className="animate-spin" /> : null}
+          {isLoading ? "Creating..." : "Create Store"}
+        </button>
+      </form>
+    </div>
+  );
+}

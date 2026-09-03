@@ -1,0 +1,58 @@
+# Python
+
+**pycache**/
+_.py[cod]
+_$py.class
+_.so
+.Python
+venv/
+.venv/
+.env
+.env._
+
+# IDE
+
+.vscode/
+.idea/
+_.swp
+_.swo
+
+# OS
+
+.DS_Store
+Thumbs.db
+
+# Git
+
+.git/
+.gitignore
+
+# Documentation
+
+\*.md
+!README.md
+
+# Logs
+
+\*.log
+
+# Test files
+
+test\_\*
+tests/
+.hypothesis/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Development files
+
+docker-compose.yml
+Dockerfile.dev
+
+# Custom
+
+docs/
+AWS-ECS-DEPLOYMENT.md
+ecs-task-definition.json
+.claude/

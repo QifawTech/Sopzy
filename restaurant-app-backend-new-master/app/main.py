@@ -1,0 +1,118 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import motor.motor_asyncio
+from beanie import init_beanie
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+
+from app.api.v1 import (
+    auth,
+    dashboard,
+    menu,
+    orders,
+    payments,
+    plans,
+    quotes,
+    staff,
+    store,
+    store_pages,
+    theatre_screens,
+    ws,
+)
+from app.core.config import get_settings
+from app.models.database import (
+    MenuCategory,
+    MenuItem,
+    Order,
+    PaymentConfig,
+    Quote,
+    StorePage,
+    StoreSubscription,
+    SubscriptionPlan,
+    TheatreScreen,
+    User,
+)
+from app.models.database import Store as StoreModel
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    client: motor.motor_asyncio.AsyncIOMotorClient = (  # type: ignore[type-arg]
+        motor.motor_asyncio.AsyncIOMotorClient(
+            settings.mongodb_string, uuidRepresentation="standard"
+        )
+    )
+    db = client[settings.database_name]
+    await init_beanie(
+        database=db,  # type: ignore[arg-type]
+        document_models=[
+            User,
+            StoreModel,
+            MenuItem,
+            MenuCategory,
+            Quote,
+            Order,
+            SubscriptionPlan,
+            PaymentConfig,
+            StoreSubscription,
+            StorePage,
+            TheatreScreen,
+        ],
+    )
+    yield
+
+
+app = FastAPI(
+    lifespan=lifespan,
+    title="Restaurant App API",
+    description="API for Restaurant App",
+    version="0.1.0",
+)
+
+settings = get_settings()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "Too many requests. Please try again later."},
+    )
+
+
+app.state.limiter = auth.limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_handler)  # type: ignore[arg-type]
+app.add_middleware(SlowAPIMiddleware)
+
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
+app.include_router(staff.router, prefix="/api/v1", tags=["staff"])
+app.include_router(store.router, prefix="/api/v1", tags=["store"])
+app.include_router(menu.router, prefix="/api/v1", tags=["menu"])
+app.include_router(orders.router, prefix="/api/v1", tags=["orders"])
+app.include_router(quotes.router, prefix="/api/v1", tags=["quotes"])
+app.include_router(payments.router, prefix="/api/v1", tags=["payments"])
+app.include_router(dashboard.router, prefix="/api/v1", tags=["dashboard"])
+app.include_router(plans.router, prefix="/api/v1", tags=["plans"])
+app.include_router(store_pages.router, prefix="/api/v1", tags=["store-pages"])
+app.include_router(theatre_screens.router, prefix="/api/v1", tags=["theatre-screens"])
+app.include_router(ws.router)
+
+
+@app.get("/")
+async def health_check() -> dict[str, str]:
+    return {
+        "status": "healthy",
+        "service": "restaurant-app",
+        "version": "0.1.0",
+    }

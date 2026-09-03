@@ -1,0 +1,517 @@
+// Dashboard
+export interface DashboardStats {
+  orders_count: number;
+  total_sales: number;
+}
+
+export interface DashboardSummary {
+  orders_count: number;
+  total_sales: number;
+  average_order_value: number;
+}
+
+export interface DailyTrend {
+  date: string;
+  orders_count: number;
+  total_sales: number;
+}
+
+export interface HourlyDistribution {
+  hour: number;
+  orders_count: number;
+  total_sales: number;
+}
+
+export interface TopSellingItem {
+  item_name: string;
+  quantity_sold: number;
+  revenue: number;
+}
+
+export interface OrderTypeSplit {
+  order_type: string;
+  count: number;
+  total: number;
+}
+
+export interface PaymentMethodSplit {
+  payment_method: string;
+  count: number;
+  total: number;
+}
+
+export interface DashboardAnalytics {
+  summary: DashboardSummary;
+  daily_trend: DailyTrend[];
+  hourly_distribution: HourlyDistribution[];
+  top_selling_items: TopSellingItem[];
+  order_type_split: OrderTypeSplit[];
+  payment_method_split: PaymentMethodSplit[];
+}
+
+// Pagination
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+// Store types
+export type StoreType = "tea_shop" | "restaurant" | "cafe" | "theatre";
+
+export interface Store {
+  _id: string;
+  id?: string;
+  name: string;
+  type: StoreType;
+  email: string;
+  phone: string;
+  gstin: string;
+  logo: string;
+  address: string;
+  status: boolean;
+  admin_username: string;
+  store_url?: string;
+  store_id?: string;
+  qr_code?: string;
+  delivery_fee_enabled?: boolean;
+  delivery_fee?: number;
+  gst_enabled?: boolean;
+  gst_percent?: number;
+  gst_inclusive?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CreateStorePayload {
+  name: string;
+  email: string;
+  phone: string;
+  gstin: string;
+  logo?: string;
+  address: string;
+  admin_username: string;
+  admin_password: string;
+  type?: StoreType;
+  subscription?: {
+    plan_slug: string;
+    billing_cycle: string;
+  };
+}
+
+export interface CreateStoreResponse {
+  id: string;
+  message: string;
+}
+
+// Menu types
+export interface MenuItem {
+  _id: string;
+  id?: string;
+  name: string;
+  price: number;
+  category: string;
+  categoryName?: string;
+  image: string;
+  status: boolean;
+  store: string;
+}
+
+export interface MenuCategory {
+  _id: string;
+  id?: string;
+  category_name: string;
+  store: string;
+  status: boolean;
+}
+
+export interface CreateMenuItemPayload {
+  name: string;
+  price: number;
+  category: string;
+  image?: string;
+  status: boolean;
+  store: string;
+}
+
+export interface UpdateMenuItemPayload {
+  name?: string;
+  price?: number;
+  category?: string;
+  image?: string;
+  status?: boolean;
+}
+
+// Order types
+export type OrderStatus = "pending" | "confirmed" | "preparing" | "ready" | "delivered" | "cancelled" | "rejected";
+export type PaymentStatus = "unpaid" | "paid" | "refunded";
+export type OrderType = "pos" | "website";
+export type PaymentMethod = "cash" | "upi";
+
+// Restaurant fulfillment (dine-in captain POS / customer takeaway / delivery)
+export type RestaurantMethod = "dine_in" | "takeaway" | "delivery";
+
+export interface RestaurantLocation {
+  lat: number;
+  lng: number;
+  address?: string;
+}
+
+export interface RestaurantService {
+  method: RestaurantMethod;
+  table_number?: string;            // required for dine_in
+  location?: RestaurantLocation;    // delivery only (Phase 4)
+}
+
+// Customer-selected restaurant fulfillment (shop pre-order dialog). Mirrors the
+// theatre selection: persisted to localStorage and attached to the order. The phone
+// rides on the order's top-level customer_phone; the method/table become
+// restaurant_service.
+export interface RestaurantSelection {
+  method: RestaurantMethod;
+  table_number?: string;            // dine-in
+  customer_phone?: string;          // mandatory for takeaway/delivery
+  location?: RestaurantLocation;    // mandatory for delivery (pinned on map)
+}
+
+export interface OrderItem {
+  item_id: string;
+  item_name: string;
+  item_price: number;
+  quantity: number;
+  row_total: number;
+  category?: string;
+}
+
+export interface Order {
+  _id: string;
+  order_id: string;
+  store: string;
+  user_id: string;
+  items: OrderItem[];
+  subtotal?: number;
+  delivery_fee?: number;
+  gst_percent?: number;
+  gst_amount?: number;
+  gst_inclusive?: boolean;
+  order_total: number;
+  status: OrderStatus;
+  payment_status: PaymentStatus;
+  payment_method?: PaymentMethod;
+  order_type: OrderType;
+  order_date?: string;
+  created_at: string;
+  updated_at?: string;
+  customer_name?: string;
+  customer_phone?: string;
+  customer_address?: string;
+  transaction_id?: string;
+  theatre_service?: TheatreService;
+  restaurant_service?: RestaurantService;
+}
+
+export interface CreateOrderPayload {
+  quote_id?: string;
+  user_id?: string;
+  store: string;
+  items: OrderItem[];
+  order_total: number;
+  customer_name?: string;
+  customer_phone?: string;
+  customer_address?: string;
+  payment_method: PaymentMethod;
+  order_type: OrderType;
+  status: OrderStatus;
+  payment_status: PaymentStatus;
+  transaction_id?: string;
+  theatre_service?: TheatreService;
+  restaurant_service?: RestaurantService;
+}
+
+// Theatre service details collected before ordering
+export type TheatreServiceType = "self" | "deliver";
+
+export interface TheatreService {
+  service: TheatreServiceType;
+  screen?: string;
+  seat_number?: string;
+}
+
+// Cart types
+export interface CartItem {
+  item_id: string;
+  item_name: string;
+  item_price: number;
+  quantity: number;
+  row_total?: number;
+  category?: string;
+  image?: string;
+}
+
+export interface Quote {
+  quote_id: string | null;
+  store: string;
+  user_id: string;
+  items: CartItem[];
+  quote_total: number;
+}
+
+// Cart charge breakdown (subtotal + optional GST + optional theatre delivery fee).
+// gstInclusive: when true, GST is already baked into the item prices — gstAmount is
+// the tax portion split out for display and does NOT add to the total.
+export interface CartCharges {
+  subtotal: number;
+  gstEnabled: boolean;
+  gstInclusive: boolean;
+  gstPercent: number;
+  gstAmount: number;
+  deliveryFee: number;
+  total: number;
+}
+
+// Shop (customer-facing) types
+export interface OrderSuccess {
+  orderId: string;
+  orderTotal: number;
+  transactionId?: string;
+  theatreService?: TheatreService;
+  restaurantSelection?: RestaurantSelection;
+  charges?: CartCharges;
+}
+
+// Shared props passed from ShopPage (logic) to per-store-type view components
+export interface ShopViewProps {
+  store: Store;
+  storeIdentifier: string;
+  categories: MenuCategory[];
+  filteredItems: MenuItem[];
+  selectedCategory: string | null;
+  setSelectedCategory: (categoryId: string | null) => void;
+  searchQuery: string;
+  setSearchQuery: (query: string) => void;
+  cart: CartItem[];
+  cartOpen: boolean;
+  setCartOpen: (open: boolean) => void;
+  cartTotal: number;
+  cartCount: number;
+  charges: CartCharges;
+  theatreService: TheatreService | null;
+  chooseTheatreService: (value: TheatreService) => void;
+  restaurantService: RestaurantSelection | null;
+  chooseRestaurantService: (value: RestaurantSelection) => void;
+  getItemQuantity: (itemId: string) => number;
+  addToCart: (item: MenuItem) => void;
+  removeFromCart: (itemId: string) => void;
+  updateQuantity: (itemId: string, quantity: number) => void;
+  handlePlaceOrder: () => void;
+  isOrdering: boolean;
+  orderSuccess: OrderSuccess | null;
+  setOrderSuccess: (value: OrderSuccess | null) => void;
+  isDark: boolean;
+  toggleTheme: () => void;
+}
+
+// Payment config types
+export interface PaymentConfigResponse {
+  configured: boolean;
+  payment_gateway?: string;
+  phonepe_client_id?: string;
+  phonepe_client_secret?: string;
+  phonepe_client_version?: number;
+  phonepe_env?: string;
+  phonepe_callback_username?: string;
+  phonepe_callback_password?: string;
+}
+
+export interface PaymentConfigUpdate {
+  payment_gateway: string;
+  phonepe_client_id: string;
+  phonepe_client_secret: string;
+  phonepe_client_version: number;
+  phonepe_env: string;
+  phonepe_callback_username: string;
+  phonepe_callback_password: string;
+}
+
+// Payment types
+export interface PaymentInitiateResponse {
+  checkout_url: string;
+  merchant_order_id: string;
+}
+
+export interface PaymentStatusResponse {
+  order_id: string;
+  payment_status: string;
+  transaction_id: string | null;
+  state: string | null;
+}
+
+export interface QRInitiateResponse {
+  qr_string: string;
+  transaction_id: string;
+  expires_in: number;
+  amount: number;
+}
+
+// Subscription Plan types
+export interface SubscriptionPlan {
+  _id: string;
+  name: string;
+  slug: string;
+  display_order: number;
+  monthly_price: number;
+  annual_price: number;
+  description: string;
+  is_custom_pricing: boolean;
+  highlighted: boolean;
+  cta_text: string;
+  is_active: boolean;
+  max_menu_items: number | null;
+  max_categories: number | null;
+  max_orders_per_month: number | null;
+  has_bulk_import: boolean;
+  has_analytics: boolean;
+  has_export_reports: boolean;
+  has_priority_support: boolean;
+  has_custom_branding: boolean;
+  has_api_access: boolean;
+  features_display: string[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CreateSubscriptionPlanPayload {
+  name: string;
+  slug: string;
+  display_order?: number;
+  monthly_price?: number;
+  annual_price?: number;
+  description?: string;
+  is_custom_pricing?: boolean;
+  highlighted?: boolean;
+  cta_text?: string;
+  is_active?: boolean;
+  max_menu_items?: number | null;
+  max_categories?: number | null;
+  max_orders_per_month?: number | null;
+  has_bulk_import?: boolean;
+  has_analytics?: boolean;
+  has_export_reports?: boolean;
+  has_priority_support?: boolean;
+  has_custom_branding?: boolean;
+  has_api_access?: boolean;
+  features_display?: string[];
+}
+
+export type UpdateSubscriptionPlanPayload = Partial<CreateSubscriptionPlanPayload>;
+
+// Store Subscription types
+export interface StoreSubscriptionResponse {
+  store_id: string;
+  subscribed: boolean;
+  _id?: string;
+  plan?: string;
+  plan_slug?: string;
+  billing_cycle?: string;
+  status?: string;
+  started_at?: string;
+  expires_at?: string;
+}
+
+// Store Page (CMS) types
+export interface StorePage {
+  _id: string;
+  store: string;
+  title: string;
+  slug: string;
+  content: string;
+  status: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CreateStorePagePayload {
+  title: string;
+  slug: string;
+  content: string;
+  status?: boolean;
+}
+
+export type UpdateStorePagePayload = Partial<CreateStorePagePayload>;
+
+export interface StorePageSummary {
+  _id: string;
+  title: string;
+  slug: string;
+}
+
+// Theatre screen (admin-configured delivery destinations) types
+export interface TheatreScreen {
+  _id: string;
+  store: string;
+  name: string;
+  status: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CreateTheatreScreenPayload {
+  name: string;
+  status?: boolean;
+}
+
+export type UpdateTheatreScreenPayload = Partial<CreateTheatreScreenPayload>;
+
+export interface TheatreScreenSummary {
+  _id: string;
+  name: string;
+}
+
+// Auth types
+export interface LoginCredentials {
+  username: string;
+  password: string;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  refresh_token?: string;
+  token_type: string;
+}
+
+// Roles — backend returns an explicit `role`; legacy admins derive from the booleans.
+// No `customer` role: customers never authenticate.
+export type UserRole = "super_admin" | "store_admin" | "captain" | "kot";
+export type StaffRole = "captain" | "kot";
+
+export interface UserProfile {
+  _id: string;
+  email: string;
+  username?: string;
+  role?: UserRole;
+  is_store_admin: boolean;
+  is_super_admin: boolean;
+  store?: string | Store;
+}
+
+// Staff management (store admin creates captain/KOT users for its own store)
+export interface StaffUser {
+  id: string;
+  username: string;
+  role: StaffRole;
+  is_active: boolean;
+  store?: string;
+  created_at?: string;
+}
+
+export interface CreateStaffPayload {
+  username: string;
+  password: string;
+  role: StaffRole;
+  store_id?: string;
+}
+
+export interface UpdateStaffPayload {
+  is_active: boolean;
+}

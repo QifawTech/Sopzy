@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+@variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-navy: #272a28;
+  --color-navy-light: #3a3d3a;
+  --color-navy-lighter: #4a4d4a;
+  --color-coral: #f7851a;
+  --color-coral-hover: #ef7102;
+  --color-coral-light: rgba(247, 133, 26, 0.1);
+  --color-muted-bg: #f8f9fa;
+  --color-card-border: #e5e7eb;
+  --color-heading: #272a28;
+  --color-subtle: #6b7280;
+  --color-danger: #ef4444;
+  --color-success: #16a34a;
+  --color-warning: #f59e0b;
+  --gradient-brand: linear-gradient(135deg, #ef7102 0%, #f7851a 50%, #ff9933 100%);
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  button,
+  input,
+  select,
+  optgroup,
+  textarea {
+    background-color: unset;
+  }
+
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  input[type="search"],
+  input[type="url"],
+  input[type="tel"],
+  textarea,
+  select {
+    background-color: #fff;
+    border: 1px solid var(--color-card-border);
+    border-radius: 0.5rem;
+  }
+
+  input[type="text"]:focus,
+  input[type="email"]:focus,
+  input[type="password"]:focus,
+  input[type="number"]:focus,
+  textarea:focus,
+  select:focus {
+    outline: none;
+    border-color: var(--color-coral);
+    box-shadow: 0 0 0 3px rgba(247, 133, 26, 0.15);
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--color-heading);
+  background: #ffffff;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Date picker styles */
+.rdp-custom .rdp-root {
+  --rdp-accent-color: var(--color-heading);
+  --rdp-accent-background-color: #f3f4f6;
+  --rdp-day-height: 36px;
+  --rdp-day-width: 36px;
+  --rdp-day_button-height: 36px;
+  --rdp-day_button-width: 36px;
+  font-size: 0.875rem;
+}
+
+.rdp-custom .rdp-months {
+  flex-wrap: nowrap;
+}
+
+.rdp-custom .rdp-month_caption {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+.rdp-custom .rdp-weekday {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-subtle);
+}
+
+.rdp-custom .rdp-day_button {
+  color: var(--color-heading);
+}
+
+.rdp-custom .rdp-disabled .rdp-day_button {
+  color: #d1d5db;
+}
+
+.rdp-custom .rdp-today .rdp-day_button {
+  font-weight: 700;
+}
+
+/* TipTap editor content + read-only rendered HTML */
+.rich-content :where(h1) {
+  font-size: 1.875rem;
+  font-weight: 700;
+  color: var(--color-heading);
+  margin: 1.25rem 0 0.75rem;
+  line-height: 1.25;
+}
+.rich-content :where(h2) {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-heading);
+  margin: 1.25rem 0 0.5rem;
+  line-height: 1.3;
+}
+.rich-content :where(h3) {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--color-heading);
+  margin: 1rem 0 0.5rem;
+}
+.rich-content :where(p) {
+  margin: 0.5rem 0;
+  color: var(--color-heading);
+  line-height: 1.65;
+}
+.rich-content :where(a) {
+  color: var(--color-coral);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rich-content :where(strong) {
+  font-weight: 600;
+}
+.rich-content :where(ul) {
+  list-style: disc;
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+.rich-content :where(ol) {
+  list-style: decimal;
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+.rich-content :where(li) {
+  margin: 0.25rem 0;
+}
+.rich-content :where(blockquote) {
+  border-left: 3px solid var(--color-card-border);
+  padding-left: 1rem;
+  color: var(--color-subtle);
+  margin: 0.75rem 0;
+}
+.rich-content :where(code) {
+  background: var(--color-muted-bg);
+  border: 1px solid var(--color-card-border);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+  font-size: 0.875em;
+}
+.rich-content :where(pre) {
+  background: var(--color-muted-bg);
+  border: 1px solid var(--color-card-border);
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+.rich-content :where(pre code) {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.rich-content :where(hr) {
+  border: none;
+  border-top: 1px solid var(--color-card-border);
+  margin: 1.5rem 0;
+}
+
+.tiptap-editor .ProseMirror {
+  min-height: 280px;
+  outline: none;
+  padding: 0.875rem 1rem;
+}
+.tiptap-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--color-subtle);
+  pointer-events: none;
+  height: 0;
+}
