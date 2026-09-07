@@ -221,6 +221,14 @@ const appRoutes: RouteObject[] = [
         path: "/admin/plans",
         lazy: () => import("@/pages/super-admin/PlansPage").then((m) => ({ Component: m.default })),
       },
+      {
+        path: "/admin/delivery-partners",
+        lazy: () => import("@/pages/super-admin/DeliveryPartnersPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/delivery-partners/:partnerId",
+        lazy: () => import("@/pages/super-admin/DeliveryPartnerDetailPage").then((m) => ({ Component: m.default })),
+      },
     ],
   },
 ];

@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import { storeApi, menuApi, orderApi, authApi, planApi, storePageApi, theatreScreenApi, staffApi } from "@/lib/api";
+import { storeApi, menuApi, orderApi, authApi, planApi, storePageApi, theatreScreenApi, staffApi, deliveryPartnerApi } from "@/lib/api";
 import type {
   CreateStorePayload,
   CreateMenuItemPayload,
@@ -17,6 +17,8 @@ import type {
   UpdateStaffPayload,
   OrderStatus,
   PaymentStatus,
+  DeliveryPartner,
+  UpdateDeliveryPartnerPayload,
 } from "@/types";
 
 export const DEFAULT_PAGE_SIZE = 10;
@@ -46,6 +48,7 @@ export const queryKeys = {
   theatreScreensAdmin: (storeId: string, page?: number, limit?: number) =>
     ["theatreScreens", "admin", storeId, { page, limit }] as const,
   theatreScreensPublic: (storeId: string) => ["theatreScreens", "public", storeId] as const,
+  deliveryPartners: (page?: number, limit?: number) => ["delivery-partners", { page, limit }] as const,
   staff: ["staff"] as const,
 };
 
@@ -484,5 +487,22 @@ export function useDeleteStaff() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["staff"] });
     },
+  });
+}
+
+// Delivery Partners
+export function useDeliveryPartners(page: number = 1, limit: number = DEFAULT_PAGE_SIZE) {
+  return useQuery({
+    queryKey: queryKeys.deliveryPartners(page, limit),
+    queryFn: () => deliveryPartnerApi.getAll(page, limit),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useDeliveryPartner(id: string) {
+  return useQuery({
+    queryKey: ["delivery-partners", id],
+    queryFn: () => deliveryPartnerApi.getById(id),
+    enabled: !!id,
   });
 }

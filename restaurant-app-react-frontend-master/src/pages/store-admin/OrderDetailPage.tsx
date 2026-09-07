@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { Loader2, CreditCard, Clock, User, Phone, MapPin, Hash, Truck, Footprints, Clapperboard, Armchair, UtensilsCrossed } from "lucide-react";
+import { Loader2, CreditCard, Clock, User, Phone, MapPin, Hash, Truck, Footprints, Clapperboard, Armchair, UtensilsCrossed, Banknote, Smartphone } from "lucide-react";
 import { orderApi } from "@/lib/api";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
@@ -135,7 +135,7 @@ export default function OrderDetailPage() {
             <div className="px-5 py-4 space-y-3">
               <InfoRow icon={<Hash size={14} />} label="Order ID" value={order.order_id} />
               <InfoRow icon={<Clock size={14} />} label="Order Date" value={formatDate(order.order_date || order.created_at)} />
-              <InfoRow icon={<Truck size={14} />} label="Order Type" value={order.order_type} capitalize />
+              <InfoRow icon={<Truck size={14} />} label="Order Type" value={order.order_type === "captain_pos" ? "Captain POS" : order.order_type} capitalize />
               {order.theatre_service && (
                 <InfoRow
                   icon={<Footprints size={14} />}
@@ -148,19 +148,6 @@ export default function OrderDetailPage() {
               )}
               {order.theatre_service?.service === "deliver" && order.theatre_service.seat_number && (
                 <InfoRow icon={<Armchair size={14} />} label="Seat Number" value={order.theatre_service.seat_number} />
-              )}
-              {order.restaurant_service && (
-                <InfoRow
-                  icon={<UtensilsCrossed size={14} />}
-                  label="Service"
-                  value={
-                    order.restaurant_service.method === "dine_in"
-                      ? "Dine-in"
-                      : order.restaurant_service.method === "takeaway"
-                        ? "Takeaway"
-                        : "Delivery"
-                  }
-                />
               )}
               {order.restaurant_service?.method === "dine_in" && order.restaurant_service.table_number && (
                 <InfoRow icon={<Hash size={14} />} label="Table Number" value={order.restaurant_service.table_number} />
@@ -184,6 +171,18 @@ export default function OrderDetailPage() {
                 </span>
               </div> */}
               {order.transaction_id && <InfoRow icon={<Hash size={14} />} label="Transaction ID" value={order.transaction_id} />}
+              {order.is_split_payment && (
+                <>
+                  <InfoRow icon={<Banknote size={14} />} label="Cash Amount" value={formatCurrency(order.cash_amount || 0)} />
+                  <InfoRow icon={<Smartphone size={14} />} label="UPI Amount" value={formatCurrency(order.upi_amount || 0)} />
+                </>
+              )}
+              {!order.is_split_payment && order.payment_method === "cash" && order.cash_amount != null && (
+                <InfoRow icon={<Banknote size={14} />} label="Cash Amount" value={formatCurrency(order.cash_amount)} />
+              )}
+              {!order.is_split_payment && order.payment_method === "upi" && order.upi_amount != null && (
+                <InfoRow icon={<Smartphone size={14} />} label="UPI Amount" value={formatCurrency(order.upi_amount)} />
+              )}
               {order.customer_name && <InfoRow icon={<User size={14} />} label="Customer" value={order.customer_name} />}
               {order.customer_phone && <InfoRow icon={<Phone size={14} />} label="Phone" value={order.customer_phone} />}
               {order.customer_address && <InfoRow icon={<MapPin size={14} />} label="Address" value={order.customer_address} />}
@@ -202,9 +201,10 @@ const paymentMethodStyles: Record<PaymentMethod, string> = {
 };
 
 function PaymentMethodBadge({ method }: { method: PaymentMethod }) {
+  const label = method === "split" ? "Cash + UPI" : method;
   return (
-    <span className={`px-2.5 py-1 text-xs font-medium rounded-full capitalize ${paymentMethodStyles[method] || "bg-gray-100 text-gray-700"}`}>
-      {method}
+    <span className={`px-2.5 py-1 text-xs font-medium rounded-full capitalize ${paymentMethodStyles[method === "split" ? "cash" : method] || "bg-gray-100 text-gray-700"}`}>
+      {label}
     </span>
   );
 }

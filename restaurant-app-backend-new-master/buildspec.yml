@@ -1,0 +1,33 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - pip install awscli
+  pre_build:
+    commands:
+      - echo Logging in to Amazon ECR...
+      - aws ecr get-login-password --region ap-south-2 | docker login --username AWS --password-stdin 359238618631.dkr.ecr.ap-south-2.amazonaws.com
+      - REPOSITORY_URI=359238618631.dkr.ecr.ap-south-2.amazonaws.com/restaurant-app-backend
+      - TIMESTAMP=$(date -u +%Y%m%d%H%M%S)
+      - IMAGE_TAG=$TIMESTAMP
+      - echo "Downloading build context from S3..."
+      - mkdir -p /tmp/build_context
+      - aws s3 cp s3://restaurant-app-build-artifacts-359238618631/build-context.tar.gz /tmp/build_context/build-context.tar.gz
+      - cd /tmp/build_context && tar xzf build-context.tar.gz && ls -la
+  build:
+    commands:
+      - echo Build started
+      - echo "Building the Docker image..."
+      - cd /tmp/build_context
+      - DOCKER_BUILDKIT=0 docker build --no-cache -t $REPOSITORY_URI:$IMAGE_TAG .
+      - echo "Docker build completed"
+  post_build:
+    commands:
+      - echo "Pushing the Docker images..."
+      - docker push $REPOSITORY_URI:$IMAGE_TAG
+artifacts:
+  files:
+    - imagedefinitions.json

@@ -40,12 +40,14 @@ class UserResponse(BaseModel):
     is_super_admin: bool
     role: str | None = None
     store: str | None = None
+    profile_image: str | None = None
     created_at: datetime | None = None
 
 
 class StaffCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
     password: str = Field(..., min_length=8, max_length=128)
+    name: str = Field(..., min_length=2, max_length=100)
     role: Literal["captain", "kot"]
     store_id: str | None = None
 
@@ -53,6 +55,7 @@ class StaffCreate(BaseModel):
 class StaffResponse(BaseModel):
     id: str
     username: str
+    name: str | None = None
     role: str | None = None
     is_active: bool
     store: str | None = None
@@ -61,6 +64,55 @@ class StaffResponse(BaseModel):
 
 class StaffUpdate(BaseModel):
     is_active: bool
+
+
+class CustomerRegister(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    email: EmailStr
+    phone: str = Field(..., min_length=10, max_length=15)
+    username: str = Field(..., min_length=3, max_length=50)
+    password: str = Field(..., min_length=6, max_length=128)
+    profile_image: str | None = None
+
+
+class DeliveryPartnerRegister(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    email: EmailStr
+    phone: str = Field(..., min_length=10, max_length=15)
+    username: str = Field(..., min_length=3, max_length=50)
+    password: str = Field(..., min_length=6, max_length=128)
+    profile_image: str | None = None
+    vehicle_type: Literal["bike", "scooty"] | None = None
+    vehicle_name: str | None = Field(None, max_length=100)
+    aadhar_number: str | None = None
+    aadhar_image: str | None = None
+    driving_license_number: str | None = None
+    driving_license_image: str | None = None
+
+
+class DeliveryPartnerResponse(BaseModel):
+    id: str
+    user_id: str
+    name: str
+    email: str
+    phone: str
+    profile_image: str | None = None
+    vehicle_type: str | None = None
+    vehicle_name: str | None = None
+    aadhar_number: str | None = None
+    aadhar_image: str | None = None
+    driving_license_number: str | None = None
+    driving_license_image: str | None = None
+    is_active: bool
+    is_approved: bool
+    rejection_reason: str | None = None
+    created_at: datetime | None = None
+
+
+class DeliveryPartnerUpdate(BaseModel):
+    is_active: bool
+    is_approved: bool
+    rejection_reason: str | None = None
 
 
 class TokenResponse(BaseModel):
@@ -99,6 +151,7 @@ class StoreCreate(BaseModel):
     address: str
     phone: str
     gstin: str
+    fssai_number: str
     logo: str | None = None
     type: str
     admin_username: str
@@ -115,6 +168,7 @@ class StoreUpdate(BaseModel):
     address: str | None = None
     phone: str | None = None
     gstin: str | None = None
+    fssai_number: str | None = None
     logo: str | None = None
     type: str | None = None
     admin_password: str | None = None
@@ -236,6 +290,7 @@ class DashboardAnalytics(BaseModel):
     top_selling_items: list[TopSellingItem]
     order_type_split: list[OrderTypeSplit]
     payment_method_split: list[PaymentMethodSplit]
+    cash_upi_split: dict = {}
 
 
 # --- Order Schemas ---
@@ -262,6 +317,96 @@ class OrderStatusUpdate(BaseModel):
     status: OrderStatus | None = None
     payment_status: str | None = None
     transaction_id: str | None = None
+
+
+# --- Cafe / Captain Schemas ---
+
+
+class CafeOrderBillResponse(BaseModel):
+    order_id: str
+    order_total: float
+    amount_collected: float | None = None
+    balance_returned: float | None = None
+    payment_status: str
+    status: str
+
+
+class CafeCollectPaymentRequest(BaseModel):
+    amount_collected: float
+    cash_amount: float | None = None
+    upi_amount: float | None = None
+    is_split_payment: bool = False
+
+
+class CafeCollectPaymentResponse(BaseModel):
+    order_id: str
+    order_total: float
+    amount_collected: float
+    balance_returned: float
+    payment_status: str
+    collected_at: datetime
+    cash_amount: float | None = None
+    upi_amount: float | None = None
+    is_split_payment: bool = False
+
+
+class CafeGetBillRequest(BaseModel):
+    payment_method: Literal["cash", "upi_qr"]
+
+
+class CafeGetBillCashResponse(BaseModel):
+    order_id: str
+    order_total: float
+    amount_collected: float
+    balance_returned: float
+    payment_status: str
+    collected_at: datetime
+
+
+class CafeGetBillUpiQrResponse(BaseModel):
+    order_id: str
+    order_total: float
+    qr_string: str
+    transaction_id: str
+    expires_in: int
+    amount: int
+
+
+class CafeAddItemsRequest(BaseModel):
+    items: list[dict[str, str | float | int]]
+
+
+class CafeUpdateOrderRequest(BaseModel):
+    items: list[dict[str, str | float | int]]
+    customer_phone: str | None = None
+    payment_method: str | None = None
+
+
+class CafeHoldRequest(BaseModel):
+    payment_method: str | None = None
+
+
+class CafeOrderListItem(BaseModel):
+    order_id: str
+    store: str
+    order_total: float
+    status: str
+    payment_status: str
+    order_type: str
+    taken_by: str | None = None
+    taken_by_name: str | None = None
+    items_count: int
+    created_at: datetime | None = None
+    held_at: datetime | None = None
+    dynamic_qr_string: str | None = None
+    amount_collected: float | None = None
+    balance_returned: float | None = None
+    collected_at: datetime | None = None
+    cash_amount: float | None = None
+    upi_amount: float | None = None
+    is_split_payment: bool = False
+    payment_method: str | None = None
+    customer_phone: str | None = None
 
 
 # --- Payment Config Schemas ---
@@ -344,12 +489,20 @@ class OrderPayload(BaseModel):
     status: str
     order_type: str
     user_id: str | None = None
+    taken_by: str | None = None
+    taken_by_name: str | None = None
     customer_phone: str | None = None
     theatre_service: TheatreService | None = None
     restaurant_service: RestaurantService | None = None
     payment_status: str
     transaction_id: str | None = None
     created_at: datetime | None = None
+    held_at: datetime | None = None
+    dynamic_qr_string: str | None = None
+    dynamic_qr_generated_at: datetime | None = None
+    amount_collected: float | None = None
+    balance_returned: float | None = None
+    collected_at: datetime | None = None
 
 
 class WebSocketEvent(BaseModel):

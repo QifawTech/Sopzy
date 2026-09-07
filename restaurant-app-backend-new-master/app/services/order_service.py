@@ -105,6 +105,8 @@ def validate_theatre_service(
 def validate_restaurant_service(
     store_type: str, restaurant_service: RestaurantService | None
 ) -> None:
+    if store_type == "cafe":
+        return
     if store_type != RESTAURANT_STORE_TYPE:
         if restaurant_service is not None:
             raise HTTPException(

@@ -9,6 +9,7 @@ interface StaffFormDialogProps {
 }
 
 export function StaffFormDialog({ onClose }: StaffFormDialogProps) {
+  const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<StaffRole>("captain");
@@ -16,13 +17,13 @@ export function StaffFormDialog({ onClose }: StaffFormDialogProps) {
   const createStaff = useCreateStaff();
 
   const isSaving = createStaff.isPending;
-  const canSave = username.trim().length >= 3 && password.length >= 8 && !isSaving;
+  const canSave = name.trim().length >= 2 && username.trim().length >= 3 && password.length >= 8 && !isSaving;
 
   const handleSave = async (): Promise<void> => {
     if (!canSave) return;
     try {
-      await createStaff.mutateAsync({ username: username.trim(), password, role });
-      toast.success(`${username.trim()} added`);
+      await createStaff.mutateAsync({ username: username.trim(), password, name: name.trim(), role });
+      toast.success(`${name.trim()} added`);
       onClose();
     } catch (err) {
       const message =
@@ -50,6 +51,19 @@ export function StaffFormDialog({ onClose }: StaffFormDialogProps) {
               <option value="captain">Captain (POS)</option>
               <option value="kot">KOT (Kitchen)</option>
             </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1">Name</label>
+            <input
+              type="text"
+              value={name}
+              autoFocus
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. John"
+              className="w-full px-3 py-2 text-sm bg-muted-bg rounded-lg border border-card-border focus:outline-none focus:ring-2 focus:ring-coral"
+            />
+            <p className="text-xs text-subtle mt-1">At least 2 characters.</p>
           </div>
 
           <div>

@@ -14,6 +14,7 @@ export default function CreateStorePage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [gstin, setGstin] = useState("");
+  const [fssaiNumber, setFssaiNumber] = useState("");
   const [address, setAddress] = useState("");
   const [adminUsername, setAdminUsername] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
@@ -35,13 +36,13 @@ export default function CreateStorePage() {
 
   const handleSubmit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
-    if (!name || !email || !phone || !address || !adminUsername || !adminPassword) {
+    if (!name || !email || !phone || !address || !adminUsername || !adminPassword || !fssaiNumber) {
       toast.error("Please fill all required fields");
       return;
     }
     setIsLoading(true);
     try {
-      const store = await storeApi.create({ name, type, email, phone, gstin, address, admin_username: adminUsername, admin_password: adminPassword, logo: logoBase64 || undefined, subscription: { plan_slug: planSlug, billing_cycle: billingCycle } });
+      const store = await storeApi.create({ name, type, email, phone, gstin, fssai_number: fssaiNumber, address, admin_username: adminUsername, admin_password: adminPassword, logo: logoBase64 || undefined, subscription: { plan_slug: planSlug, billing_cycle: billingCycle } });
       if (menuFile) {
         await storeApi.importMenuFile(store.id, menuFile);
       }
@@ -83,6 +84,10 @@ export default function CreateStorePage() {
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">GSTIN</label>
             <input type="text" value={gstin} onChange={(e) => setGstin(e.target.value)} className="w-full px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">FSSAI Number *</label>
+            <input type="text" value={fssaiNumber} onChange={(e) => setFssaiNumber(e.target.value)} placeholder="14-digit FSSAI license" className="w-full px-3 py-2.5 text-sm" />
           </div>
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Plan</label>

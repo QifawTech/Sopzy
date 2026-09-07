@@ -55,6 +55,7 @@ export function StaffTable({ staff }: StaffTableProps) {
         <table className="w-full">
           <thead>
             <tr className="border-b border-card-border">
+              <th className="text-left text-xs font-medium text-subtle px-5 py-3">Name</th>
               <th className="text-left text-xs font-medium text-subtle px-5 py-3">Username</th>
               <th className="text-left text-xs font-medium text-subtle px-5 py-3">Role</th>
               <th className="text-left text-xs font-medium text-subtle px-5 py-3">Status</th>
@@ -64,7 +65,8 @@ export function StaffTable({ staff }: StaffTableProps) {
           <tbody>
             {staff.map((member) => (
               <tr key={member.id} className="border-b border-card-border last:border-0 hover:bg-muted-bg transition-colors">
-                <td className="px-5 py-3.5 text-sm font-medium text-heading">{member.username}</td>
+                <td className="px-5 py-3.5 text-sm font-medium text-heading">{member.name || "Not added"}</td>
+                <td className="px-5 py-3.5 text-sm text-subtle">{member.username}</td>
                 <td className="px-5 py-3.5">
                   <span className="px-2.5 py-1 text-xs font-medium rounded-full bg-muted-bg text-heading">
                     {roleLabel[member.role]}
@@ -106,7 +108,7 @@ export function StaffTable({ staff }: StaffTableProps) {
             ))}
             {staff.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-5 py-8 text-center text-subtle text-sm">
+                <td colSpan={5} className="px-5 py-8 text-center text-subtle text-sm">
                   No staff yet. Add a captain or KOT login to get started.
                 </td>
               </tr>

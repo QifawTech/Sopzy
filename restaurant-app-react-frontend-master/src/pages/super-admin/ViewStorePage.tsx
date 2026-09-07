@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
-import { Pencil, Loader2 } from "lucide-react";
+import { Pencil, Loader2, Eye, EyeOff } from "lucide-react";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { toast } from "sonner";
 import { storeApi } from "@/lib/api";
@@ -14,6 +14,22 @@ export default function ViewStorePage() {
   const [editData, setEditData] = useState<Partial<Store>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [subscription, setSubscription] = useState<StoreSubscriptionResponse | null>(null);
+  const [credentials, setCredentials] = useState<{ admin_username: string; admin_password: string } | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [loadingCreds, setLoadingCreds] = useState(false);
+
+  const fetchCredentials = async (): Promise<void> => {
+    if (!id) return;
+    setLoadingCreds(true);
+    try {
+      const creds = await storeApi.getCredentials(id);
+      setCredentials(creds);
+    } catch {
+      setCredentials(null);
+    } finally {
+      setLoadingCreds(false);
+    }
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -56,8 +72,8 @@ export default function ViewStorePage() {
     { label: "Phone", key: "phone", type: "tel" },
     { label: "Type", key: "type" },
     { label: "GSTIN", key: "gstin" },
+    { label: "FSSAI Number", key: "fssai_number" },
     { label: "Address", key: "address" },
-    // { label: "Admin", key: "admin_username" },
   ];
 
   return (
@@ -171,6 +187,43 @@ export default function ViewStorePage() {
           )}
         </div>
       )}
+
+      <div className="bg-white rounded-xl border border-card-border p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-base font-semibold text-heading">Admin Credentials</h2>
+          {!credentials && (
+            <button
+              onClick={fetchCredentials}
+              disabled={loadingCreds}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-heading text-white rounded-lg hover:bg-heading/90 disabled:opacity-50 transition-colors"
+            >
+              {loadingCreds ? <Loader2 size={12} className="animate-spin" /> : null}
+              {loadingCreds ? "Loading..." : "Show Credentials"}
+            </button>
+          )}
+        </div>
+        {credentials ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <p className="text-xs font-medium text-subtle uppercase tracking-wider mb-1">Username</p>
+              <p className="text-sm text-heading font-medium">{credentials.admin_username}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-subtle uppercase tracking-wider mb-1">Password</p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm text-heading font-medium">
+                  {showPassword ? credentials.admin_password : "•".repeat(Math.min(credentials.admin_password.length, 12))}
+                </p>
+                <button onClick={() => setShowPassword(!showPassword)} className="text-subtle hover:text-heading">
+                  {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-subtle">Click "Show Credentials" to view the store admin password.</p>
+        )}
+      </div>
     </div>
   );
 }

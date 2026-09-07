@@ -13,6 +13,11 @@ export interface ReceiptData {
   total: number;
   date: string;
   theatreService?: TheatreService;
+  customerMobile?: string;
+  paymentMethod?: string;
+  cashAmount?: number | null;
+  upiAmount?: number | null;
+  isSplitPayment?: boolean;
 }
 
 // --- ESC/POS receipt (for Web Serial) ---
@@ -245,6 +250,16 @@ export function buildHtmlReceipt(data: ReceiptData): string {
   <div class="divider"></div>
   <div class="info-row"><span>Order ID:</span><span>${data.orderId}</span></div>
   <div class="info-row"><span>Date:</span><span>${data.date}</span></div>
+  ${
+    data.customerMobile
+      ? `<div class="info-row"><span>Mobile:</span><span>${data.customerMobile}</span></div>`
+      : ""
+  }
+  ${
+    data.paymentMethod && data.paymentMethod !== "cash"
+      ? `<div class="info-row"><span>Payment:</span><span>${data.paymentMethod === "upi" ? "UPI" : (data.isSplitPayment ? `Cash (${data.cashAmount}) + UPI (${data.upiAmount})` : data.paymentMethod)}</span></div>`
+      : ""
+  }
   ${
     data.theatreService
       ? `<div class="info-row"><span>Service:</span><span>${data.theatreService.service === "deliver" ? "Deliver to Seat" : "Self Pickup"}</span></div>` +

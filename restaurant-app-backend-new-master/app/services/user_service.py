@@ -136,6 +136,7 @@ async def create_super_admin(user_data: UserCreate) -> User:
 async def create_staff_user(
     username: str,
     password: str,
+    name: str,
     role: UserRole,
     store: PydanticObjectId,
 ) -> User:
@@ -143,12 +144,61 @@ async def create_staff_user(
     user = User(
         email=f"{username}@staff.internal",
         username=username,
+        name=name,
         password_hash=get_password_hash(password),
         is_active=True,
         is_store_admin=False,
         is_super_admin=False,
         role=role,
         store=store,
+        created_at=now,
+    )
+    await user.insert()
+    return user
+
+
+async def create_customer_user(
+    name: str,
+    email: str,
+    phone: str,
+    username: str,
+    password: str,
+    profile_image: str | None = None,
+) -> User:
+    now = datetime.now(UTC)
+    user = User(
+        email=email,
+        username=username,
+        password_hash=get_password_hash(password),
+        is_active=True,
+        is_super_admin=False,
+        is_store_admin=False,
+        role="customer",
+        profile_image=profile_image,
+        created_at=now,
+    )
+    await user.insert()
+    return user
+
+
+async def create_delivery_partner_user(
+    name: str,
+    email: str,
+    phone: str,
+    username: str,
+    password: str,
+    profile_image: str | None = None,
+) -> User:
+    now = datetime.now(UTC)
+    user = User(
+        email=email,
+        username=username,
+        password_hash=get_password_hash(password),
+        is_active=False,
+        is_super_admin=False,
+        is_store_admin=False,
+        role="delivery_partner",
+        profile_image=profile_image,
         created_at=now,
     )
     await user.insert()

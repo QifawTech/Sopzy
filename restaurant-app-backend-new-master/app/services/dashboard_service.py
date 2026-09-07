@@ -44,7 +44,7 @@ async def get_dashboard_stats(
             }
         },
     ]
-    collection: Any = Order.get_pymongo_collection()
+    collection: Any = Order.get_motor_collection()
     result = await collection.aggregate(pipeline).to_list(length=1)
     if result:
         return DashboardStats(
@@ -63,7 +63,10 @@ async def get_dashboard_analytics(
     start_dt = datetime.combine(start_date, datetime.min.time())
     end_dt = datetime.combine(end_date, datetime.max.time())
     match_filter = _date_match_filter(store_oid, start_dt, end_dt)
-    collection: Any = Order.get_pymongo_collection()
+    collection: Any = Order.get_motor_collection()
+
+    # All order types that exist in the system
+    all_order_types = ["pos", "dine_in", "takeaway", "delivery"]
 
     summary_pipeline: list[dict[str, Any]] = [
         {"$match": match_filter},
@@ -130,7 +133,7 @@ async def get_dashboard_analytics(
         {"$match": match_filter},
         {
             "$group": {
-                "_id": "$payment_method",
+                "_id": {"$cond": ["$is_split_payment", "split", "$payment_method"]},
                 "count": {"$sum": 1},
                 "total": {"$sum": "$order_total"},
             }
@@ -138,16 +141,39 @@ async def get_dashboard_analytics(
         {"$sort": {"count": -1}},
     ]
 
+    cash_pipeline: list[dict[str, Any]] = [
+        {"$match": match_filter},
+        {
+            "$group": {
+                "_id": None,
+                "cash_total": {
+                    "$sum": {
+                        "$cond": [
+                            {"$or": [{"$eq": ["$payment_method", "cash"]}, "$is_split_payment"]},
+                            {"$ifNull": ["$cash_amount", 0]},
+                            0
+                        ]
+                    }
+                },
+                "upi_total": {
+                    "$sum": {
+                        "$cond": [
+                            {"$or": [{"$eq": ["$payment_method", "upi"]}, "$is_split_payment"]},
+                            {"$ifNull": ["$upi_amount", 0]},
+                            0
+                        ]
+                    }
+                },
+            }
+        },
+    ]
     summary_result = await collection.aggregate(summary_pipeline).to_list(length=1)
     daily_result = await collection.aggregate(daily_pipeline).to_list(length=None)
     hourly_result = await collection.aggregate(hourly_pipeline).to_list(length=None)
     top_items_result = await collection.aggregate(top_items_pipeline).to_list(length=5)
-    order_type_result = await collection.aggregate(order_type_pipeline).to_list(
-        length=None
-    )
-    payment_method_result = await collection.aggregate(payment_method_pipeline).to_list(
-        length=None
-    )
+    order_type_result = await collection.aggregate(order_type_pipeline).to_list(length=None)
+    payment_method_result = await collection.aggregate(payment_method_pipeline).to_list(length=None)
+    cash_upi_result = await collection.aggregate(cash_pipeline).to_list(length=1)
 
     if summary_result:
         orders_count = summary_result[0]["orders_count"]
@@ -204,4 +230,8 @@ async def get_dashboard_analytics(
             )
             for row in payment_method_result
         ],
+        cash_upi_split={
+            "cash_total": cash_upi_result[0]["cash_total"] if cash_upi_result else 0,
+            "upi_total": cash_upi_result[0]["upi_total"] if cash_upi_result else 0,
+        },
     )

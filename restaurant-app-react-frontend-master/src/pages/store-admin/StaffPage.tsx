@@ -16,7 +16,7 @@ function getStoreType(): string | null {
 
 export default function StaffPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
-  const isRestaurant = getStoreType() === "restaurant";
+  const isRestaurant = getStoreType() === "restaurant" || getStoreType() === "cafe";
   const { data, isLoading } = useStoreStaff();
 
   const staff = data ?? [];

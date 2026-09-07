@@ -21,6 +21,7 @@ def _staff_to_response(user: User) -> StaffResponse:
     return StaffResponse(
         id=str(user.id),
         username=user.username,
+        name=user.name,
         role=resolve_role(user.role, user.is_super_admin, user.is_store_admin),
         is_active=user.is_active,
         store=str(user.store) if user.store else None,
@@ -98,7 +99,7 @@ async def create_staff(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username already taken",
         )
-    user = await create_staff_user(data.username, data.password, data.role, store)
+    user = await create_staff_user(data.username, data.password, data.name, data.role, store)
     return _staff_to_response(user)
 
 

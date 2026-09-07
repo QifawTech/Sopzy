@@ -7,11 +7,16 @@ interface PaymentMethodSplitProps {
   data: PaymentMethodSplitData[];
 }
 
-const COLORS = ["#f7851a", "#272a28"];
+const COLORS: Record<string, string> = {
+  cash: "#16a34a",
+  upi: "#7c3aed",
+  split: "#f7851a",
+};
 
 const METHOD_LABELS: Record<string, string> = {
   cash: "Cash",
   upi: "UPI",
+  split: "Cash + UPI",
 };
 
 export function PaymentMethodSplit({ data }: PaymentMethodSplitProps) {
@@ -39,6 +44,7 @@ export function PaymentMethodSplit({ data }: PaymentMethodSplitProps) {
     name: METHOD_LABELS[d.payment_method] || d.payment_method,
     value: d.count,
     total: d.total,
+    colorKey: d.payment_method,
   }));
 
   return (
@@ -60,10 +66,10 @@ export function PaymentMethodSplit({ data }: PaymentMethodSplitProps) {
                 onMouseEnter={onMouseEnter}
                 onMouseLeave={onMouseLeave}
               >
-                {chartData.map((_, index) => (
+                {chartData.map((item, index) => (
                   <Cell
                     key={index}
-                    fill={COLORS[index % COLORS.length]}
+                    fill={COLORS[item.colorKey] || "#6b7280"}
                     opacity={activeIndex !== null && activeIndex !== index ? 0.4 : 1}
                     style={{ transition: "opacity 0.2s", cursor: "pointer" }}
                   />
@@ -88,9 +94,9 @@ export function PaymentMethodSplit({ data }: PaymentMethodSplitProps) {
           </div>
         </div>
         <div className="flex-1 space-y-3">
-          {chartData.map((item, index) => (
-            <div key={item.name} className="flex items-center gap-2.5">
-              <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
+          {chartData.map((item) => (
+            <div key={item.colorKey} className="flex items-center gap-2.5">
+              <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: COLORS[item.colorKey] || "#6b7280" }} />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-heading">{item.name}</p>
                 <p className="text-xs text-subtle">{item.value} orders · {formatCurrency(item.total)}</p>

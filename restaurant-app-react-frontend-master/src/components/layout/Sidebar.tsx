@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Store,
   CreditCard,
+  Bike,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -66,7 +67,7 @@ const staffMenuItem: MenuGroup = {
 
 // Restaurant staff roles get a minimal, role-specific menu.
 const captainMenu: MenuGroup[] = [
-  { label: "POS", icon: <ShoppingCart size={18} />, path: "/restaurant/pos" },
+  { label: "Captain POS", icon: <ShoppingCart size={18} />, path: "/restaurant/pos" },
 ];
 
 const kotMenu: MenuGroup[] = [
@@ -77,6 +78,7 @@ const superAdminMenu: MenuGroup[] = [
   { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/admin/dashboard" },
   { label: "Stores", icon: <Store size={18} />, path: "/admin/stores" },
   { label: "Plans", icon: <CreditCard size={18} />, path: "/admin/plans" },
+  { label: "Delivery Partners", icon: <Bike size={18} />, path: "/admin/delivery-partners" },
 ];
 
 interface SidebarProps {
@@ -116,6 +118,7 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
   })();
   const isTheatre = storeType === "theatre";
   const isRestaurant = storeType === "restaurant";
+  const isCafe = storeType === "cafe";
 
   const storeId = localStorage.getItem("store_id") || "";
   const [planName, setPlanName] = useState("");
@@ -131,9 +134,9 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
 
   const subtitle = isStoreAdmin && planName ? `${planName.charAt(0).toUpperCase()}${planName.slice(1)} Plan` : userEmail;
 
-  // Restaurant admins use the dine-in POS (table# + mobile) as their only POS, and
+  // Restaurant and cafe admins use the dine-in POS (table# + mobile) as their only POS, and
   // manage staff — the kitchen (KOT) board is for KOT users only.
-  const storeMenu: MenuGroup[] = isRestaurant
+  const storeMenu: MenuGroup[] = isRestaurant || isCafe
     ? [
         ...storeAdminMenu.map((m) =>
           m.path === "/store-admin/create-order" ? { ...m, path: "/restaurant/pos" } : m
@@ -156,6 +159,9 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
   const isMobile = (): boolean => window.innerWidth < 1024;
 
   const handleLogout = (): void => {
+    Object.keys(sessionStorage).forEach((k) => {
+      if (k.startsWith("captain_cart_")) sessionStorage.removeItem(k);
+    });
     localStorage.removeItem("access_token");
     localStorage.removeItem("refresh_token");
     localStorage.removeItem("is_store_admin");

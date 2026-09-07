@@ -5,19 +5,21 @@ from beanie import Document, Indexed, PydanticObjectId
 from pydantic import BaseModel, EmailStr, Field
 from pymongo import ASCENDING, IndexModel
 
-UserRole = Literal["super_admin", "store_admin", "captain", "kot"]
+UserRole = Literal["super_admin", "store_admin", "captain", "kot", "customer", "delivery_partner"]
 
 
 class User(Document):
     email: Indexed(EmailStr, unique=True)  # type: ignore[valid-type]
     username: Indexed(str, unique=True)  # type: ignore[valid-type]
     password_hash: str
+    name: str | None = None
     is_active: bool = True
     is_verified: bool = False
     is_store_admin: bool = False
     is_super_admin: bool = False
     role: UserRole | None = None
     store: PydanticObjectId | None = None
+    profile_image: str | None = None
     refresh_token_hash: str | None = None
     refresh_token_expires: datetime | None = None
     created_at: datetime | None = None
@@ -47,6 +49,7 @@ class Store(Document):
     address: str
     phone: str
     gstin: str
+    fssai_number: str | None = None
     logo: str | None = None
     type: str
     admin_username: str
@@ -169,6 +172,7 @@ OrderStatus = Literal[
     "delivered",
     "cancelled",
     "rejected",
+    "held",
 ]
 
 
@@ -194,6 +198,18 @@ class Order(Document):
     payment_status: str = "unpaid"
     transaction_id: str | None = None
     updated_at: datetime | None = None
+    held_at: datetime | None = None
+    held_by: PydanticObjectId | None = None
+    dynamic_qr_string: str | None = None
+    dynamic_qr_generated_at: datetime | None = None
+    amount_collected: float | None = None
+    balance_returned: float | None = None
+    collected_at: datetime | None = None
+    cash_amount: float | None = None
+    upi_amount: float | None = None
+    is_split_payment: bool = False
+    collected_by: PydanticObjectId | None = None
+    taken_by: PydanticObjectId | None = None
 
     class Settings:
         name = "orders"
@@ -278,3 +294,32 @@ class StoreSubscription(Document):
 
     class Settings:
         name = "store_subscriptions"
+
+
+class DeliveryPartner(Document):
+    user_id: PydanticObjectId
+    name: str
+    email: EmailStr  # type: ignore[valid-type]
+    phone: str
+    profile_image: str | None = None
+    vehicle_type: str | None = None  # "bike" or "scooty"
+    vehicle_name: str | None = None  # e.g., "Honda Activa", "Royal Enfield"
+    aadhar_number: str | None = None
+    aadhar_image: str | None = None
+    driving_license_number: str | None = None
+    driving_license_image: str | None = None
+    is_active: bool = False
+    is_approved: bool = False
+    approved_by: PydanticObjectId | None = None
+    approved_at: datetime | None = None
+    rejection_reason: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    class Settings:
+        name = "delivery_partners"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel([("user_id", ASCENDING)], unique=True, name="user_id_unique"),
+            IndexModel([("phone", ASCENDING)], name="phone_index"),
+            IndexModel([("is_approved", ASCENDING)], name="approval_index"),
+        ]

@@ -21,8 +21,10 @@ from app.models.schemas import (
 from app.services.store_service import (
     create_payment_config,
     create_store,
+    delete_store,
     get_payment_config,
     get_store,
+    get_store_credentials,
     get_stores,
     patch_store,
     update_payment_config,
@@ -60,6 +62,7 @@ async def list_stores(
                 "type": store.type,
                 "phone": store.phone,
                 "status": store.status,
+                "fssai_number": store.fssai_number,
             }
             for store in stores
         ],
@@ -101,6 +104,14 @@ async def get_store_super_admin(
     _current_user: User = Depends(get_current_super_admin),
 ) -> Store:
     return await get_store(store_id)
+
+
+@router.get("/super-admin/store/{store_id}/credentials")
+async def get_store_credentials_endpoint(
+    store_id: str,
+    _current_user: User = Depends(get_current_super_admin),
+) -> dict[str, str]:
+    return await get_store_credentials(store_id)
 
 
 @router.post("/store/register")
@@ -179,6 +190,14 @@ async def patch_store_super_admin(
         "store_id": store_id,
         "updated_fields": list(update_data.keys()),
     }
+
+
+@router.delete("/super-admin/store/{store_id}")
+async def delete_store_endpoint(
+    store_id: str,
+    _current_user: User = Depends(get_current_super_admin),
+) -> dict[str, str]:
+    return await delete_store(store_id)
 
 
 @router.patch("/store/{store_id}")

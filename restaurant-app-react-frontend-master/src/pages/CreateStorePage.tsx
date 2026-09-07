@@ -19,6 +19,7 @@ interface FormData {
   email: string;
   phone: string;
   gstin: string;
+  fssai_number: string;
   address: string;
   admin_username: string;
   admin_password: string;
@@ -50,6 +51,7 @@ export default function CreateStorePage() {
     email: "",
     phone: "",
     gstin: "",
+    fssai_number: "",
     address: "",
     admin_username: "",
     admin_password: "",
@@ -175,6 +177,7 @@ export default function CreateStorePage() {
     if (!formData.name.trim()) errs.name = "Store name is required";
     if (!formData.email.trim()) errs.email = "Email is required";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errs.email = "Invalid email format";
+    if (!formData.fssai_number.trim()) errs.fssai_number = "FSSAI number is required";
     if (!formData.address.trim()) errs.address = "Address is required";
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -433,6 +436,12 @@ export default function CreateStorePage() {
                     <label className="block text-sm font-medium text-heading mb-1.5">GSTIN</label>
                     <input type="text" value={formData.gstin} onChange={(e) => handleChange("gstin", e.target.value)} placeholder="Optional" className={inputClass} />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-heading mb-1.5">FSSAI Number <span className="text-danger">*</span></label>
+                  <input type="text" value={formData.fssai_number} onChange={(e) => handleChange("fssai_number", e.target.value)} placeholder="14-digit FSSAI license number" className={inputClass} />
+                  {errors.fssai_number && <p className="text-danger text-xs mt-1">{errors.fssai_number}</p>}
                 </div>
 
                 <div>

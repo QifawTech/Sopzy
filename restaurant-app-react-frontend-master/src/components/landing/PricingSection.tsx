@@ -108,7 +108,7 @@ export function PricingSection() {
   const [billing, setBilling] = useState<BillingPeriod>("annually");
   const { data: plans } = usePublicPlans();
 
-  const tiers = plans && plans.length > 0 ? plans : FALLBACK_PLANS;
+  const tiers = Array.isArray(plans) && plans.length > 0 ? plans : FALLBACK_PLANS;
 
   function getPrice(plan: SubscriptionPlan): string {
     if (plan.is_custom_pricing) return "Custom";

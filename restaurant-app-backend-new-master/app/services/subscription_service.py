@@ -1,9 +1,16 @@
 from datetime import UTC, datetime, timedelta
 
-from beanie import PydanticObjectId
+from beanie import PydanticObjectId, init_beanie
 from fastapi import HTTPException
+from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.models.database import Store, StoreSubscription, SubscriptionPlan
+from app.core.config import Settings
+
+
+def _get_collection():
+    settings = Settings()
+    return AsyncIOMotorClient(settings.mongodb_string)[settings.database_name].subscription_plans
 
 
 async def create_subscription(
@@ -11,8 +18,9 @@ async def create_subscription(
     plan_slug: str,
     billing_cycle: str,
 ) -> StoreSubscription:
-    plan = await SubscriptionPlan.find_one(SubscriptionPlan.slug == plan_slug)
-    if not plan:
+    coll = _get_collection()
+    doc = await coll.find_one({"slug": plan_slug})
+    if not doc:
         raise HTTPException(
             status_code=400,
             detail=f"Subscription plan '{plan_slug}' not found",
@@ -32,7 +40,7 @@ async def create_subscription(
 
     subscription = StoreSubscription(
         store=store.id,
-        plan=plan.id,
+        plan=PydanticObjectId(doc["_id"]),
         plan_slug=plan_slug,
         billing_cycle=billing_cycle,
         status=status,

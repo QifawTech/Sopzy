@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     mongodb_string: str = "mongodb://localhost:27017"
     database_name: str = "restaurant_application"
     jwt_secret: str = "change-me-to-a-strong-random-secret"
+    fernet_key: str = "67R9c8eLORWaspyk-8n8uhvEsoLMmNGzjsqS44XE1uA="  # Fernet key (44 chars, base64-encoded 32 bytes)
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7

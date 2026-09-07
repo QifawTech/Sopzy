@@ -7,6 +7,7 @@ import { StatsCards } from "@/components/store-admin/dashboard/StatsCards";
 import { TopSellingItems } from "@/components/store-admin/dashboard/TopSellingItems";
 import { OrderTypeSplit } from "@/components/store-admin/dashboard/OrderTypeSplit";
 import { PaymentMethodSplit } from "@/components/store-admin/dashboard/PaymentMethodSplit";
+import { CashUpiSummaryCards } from "@/components/store-admin/dashboard/CashUpiSummaryCards";
 import { DailyTrendChart } from "@/components/store-admin/dashboard/DailyTrendChart";
 import { HourlyChart } from "@/components/store-admin/dashboard/HourlyChart";
 import { dashboardApi } from "@/lib/api";
@@ -152,6 +153,12 @@ export default function DashboardPage() {
             <OrderTypeSplit data={analytics.order_type_split} />
             <PaymentMethodSplit data={analytics.payment_method_split} />
           </div>
+          {analytics.cash_upi_split && (
+            <CashUpiSummaryCards
+              cashTotal={analytics.cash_upi_split.cash_total}
+              upiTotal={analytics.cash_upi_split.upi_total}
+            />
+          )}
           {isMultiDay && analytics.daily_trend.length > 1 && (
             <DailyTrendChart data={analytics.daily_trend} />
           )}

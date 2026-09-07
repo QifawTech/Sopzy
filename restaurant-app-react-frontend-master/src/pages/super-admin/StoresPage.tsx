@@ -36,7 +36,7 @@ export default function StoresPage() {
           <Plus size={16} /> Create Store
         </Link>
       </div>
-      <StoresTable stores={stores} onEdit={setEditStore} />
+      <StoresTable stores={stores} onEdit={setEditStore} onDeleted={handleMutationSuccess} />
       <Pagination page={page} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
       <EditStoreDialog isOpen={!!editStore} store={editStore} onClose={() => setEditStore(null)} onSuccess={handleMutationSuccess} />
     </div>

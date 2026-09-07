@@ -314,6 +314,13 @@ async def handle_webhook(authorization_header: str, callback_body: str) -> None:
 
     if callback_type == "CHECKOUT_ORDER_COMPLETED":
         order.payment_status = "paid"
+        order.status = "paid"
+        if order.amount_collected is None:
+            order.amount_collected = order.order_total
+            order.balance_returned = 0
+        if order.collected_at is None:
+            from datetime import UTC, datetime
+            order.collected_at = datetime.now(UTC)
         payment_details = callback_response.payload.payment_details
         if payment_details:
             order.transaction_id = payment_details[0].transaction_id

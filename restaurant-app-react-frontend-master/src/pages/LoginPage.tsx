@@ -41,6 +41,7 @@ export default function LoginPage() {
       }
 
       const profile = await authApi.getProfile();
+      localStorage.setItem("user_id", profile.id);
       localStorage.setItem("is_store_admin", String(profile.is_store_admin));
       localStorage.setItem("is_super_admin", String(profile.is_super_admin));
       localStorage.setItem("user", JSON.stringify({ email: profile.email, username: profile.username }));

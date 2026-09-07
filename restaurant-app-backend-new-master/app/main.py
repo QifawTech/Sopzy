@@ -11,6 +11,9 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.api.v1 import (
     auth,
+    cafe,
+    customer,
+    customer_auth,
     dashboard,
     menu,
     orders,
@@ -25,6 +28,7 @@ from app.api.v1 import (
 )
 from app.core.config import get_settings
 from app.models.database import (
+    DeliveryPartner,
     MenuCategory,
     MenuItem,
     Order,
@@ -62,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             StoreSubscription,
             StorePage,
             TheatreScreen,
+            DeliveryPartner,
         ],
     )
     yield
@@ -96,6 +101,8 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_handler)  # type: ignore
 app.add_middleware(SlowAPIMiddleware)
 
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
+app.include_router(customer_auth.router, prefix="/api/v1", tags=["customer-delivery"])
+app.include_router(customer.router, prefix="/api/v1", tags=["customer-search"])
 app.include_router(staff.router, prefix="/api/v1", tags=["staff"])
 app.include_router(store.router, prefix="/api/v1", tags=["store"])
 app.include_router(menu.router, prefix="/api/v1", tags=["menu"])
@@ -106,6 +113,7 @@ app.include_router(dashboard.router, prefix="/api/v1", tags=["dashboard"])
 app.include_router(plans.router, prefix="/api/v1", tags=["plans"])
 app.include_router(store_pages.router, prefix="/api/v1", tags=["store-pages"])
 app.include_router(theatre_screens.router, prefix="/api/v1", tags=["theatre-screens"])
+app.include_router(cafe.router, prefix="/api/v1/cafe", tags=["cafe"])
 app.include_router(ws.router)
 
 

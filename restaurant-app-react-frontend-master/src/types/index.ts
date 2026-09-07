@@ -47,6 +47,10 @@ export interface DashboardAnalytics {
   top_selling_items: TopSellingItem[];
   order_type_split: OrderTypeSplit[];
   payment_method_split: PaymentMethodSplit[];
+  cash_upi_split?: {
+    cash_total: number;
+    upi_total: number;
+  };
 }
 
 // Pagination
@@ -68,6 +72,7 @@ export interface Store {
   email: string;
   phone: string;
   gstin: string;
+  fssai_number?: string;
   logo: string;
   address: string;
   status: boolean;
@@ -89,6 +94,7 @@ export interface CreateStorePayload {
   email: string;
   phone: string;
   gstin: string;
+  fssai_number?: string;
   logo?: string;
   address: string;
   admin_username: string;
@@ -189,6 +195,11 @@ export interface Order {
   order_id: string;
   store: string;
   user_id: string;
+  taken_by?: string;
+  taken_by_name?: string;
+  is_split_payment?: boolean;
+  cash_amount?: number | null;
+  upi_amount?: number | null;
   items: OrderItem[];
   subtotal?: number;
   delivery_fee?: number;
@@ -499,6 +510,7 @@ export interface UserProfile {
 export interface StaffUser {
   id: string;
   username: string;
+  name?: string;
   role: StaffRole;
   is_active: boolean;
   store?: string;
@@ -508,10 +520,37 @@ export interface StaffUser {
 export interface CreateStaffPayload {
   username: string;
   password: string;
+  name: string;
   role: StaffRole;
   store_id?: string;
 }
 
 export interface UpdateStaffPayload {
   is_active: boolean;
+}
+
+// Delivery Partner
+export interface DeliveryPartner {
+  id: string;
+  user_id: string;
+  name: string;
+  email: string;
+  phone: string;
+  profile_image: string | null;
+  vehicle_type: string | null;
+  vehicle_name: string | null;
+  aadhar_number: string | null;
+  aadhar_image: string | null;
+  driving_license_number: string | null;
+  driving_license_image: string | null;
+  is_active: boolean;
+  is_approved: boolean;
+  rejection_reason: string | null;
+  created_at: string | null;
+}
+
+export interface UpdateDeliveryPartnerPayload {
+  is_active: boolean;
+  is_approved: boolean;
+  rejection_reason?: string | null;
 }

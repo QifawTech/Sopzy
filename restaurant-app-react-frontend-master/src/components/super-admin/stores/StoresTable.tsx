@@ -1,13 +1,28 @@
 import { Link } from "react-router-dom";
-import { Eye } from "lucide-react";
+import { Eye, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import type { Store } from "@/types";
+import { storeApi } from "@/lib/api";
 
 interface StoresTableProps {
   stores: Store[];
   onEdit: (store: Store) => void;
+  onDeleted?: () => void;
 }
 
-export function StoresTable({ stores }: StoresTableProps) {
+export function StoresTable({ stores, onDeleted }: StoresTableProps) {
+  const handleDelete = async (store: Store): Promise<void> => {
+    if (!confirm(`Delete "${store.name}"? This will also delete its admin user. This cannot be undone.`)) return;
+    try {
+      await storeApi.delete(store._id);
+      toast.success("Store deleted");
+      onDeleted?.();
+    } catch (err) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Failed to delete store";
+      toast.error(msg);
+    }
+  };
+
   return (
     <div className="bg-white rounded-xl border border-card-border">
       <div className="overflow-x-auto">
@@ -35,6 +50,7 @@ export function StoresTable({ stores }: StoresTableProps) {
                 <td className="px-5 py-3.5 text-right">
                   <div className="flex items-center justify-end gap-1">
                     <Link to={`/admin/store/${store._id}`} className="p-1.5 text-subtle hover:text-heading hover:bg-gray-100 rounded-md transition-colors"><Eye size={16} /></Link>
+                    <button onClick={() => handleDelete(store)} className="p-1.5 text-subtle hover:text-danger hover:bg-red-50 rounded-md transition-colors" title="Delete store"><Trash2 size={16} /></button>
                   </div>
                 </td>
               </tr>

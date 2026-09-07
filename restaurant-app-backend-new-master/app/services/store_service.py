@@ -2,7 +2,9 @@ from datetime import UTC, datetime
 
 from beanie import PydanticObjectId
 from fastapi import HTTPException
+from cryptography.fernet import Fernet
 
+from app.core.config import Settings
 from app.core.security import get_password_hash
 from app.models.database import PaymentConfig, Store, StoreSubscription, User
 from app.models.schemas import (
@@ -61,6 +63,10 @@ async def create_store(
     hashed_password = get_password_hash(store_data.admin_password)
     now = datetime.now(UTC)
 
+    settings = Settings()
+    fernet = Fernet(settings.fernet_key.encode())
+    encrypted_password = fernet.encrypt(store_data.admin_password.encode()).decode()
+
     store = Store(
         name=store_data.name,
         store_id=store_id,
@@ -68,10 +74,11 @@ async def create_store(
         address=store_data.address,
         phone=store_data.phone,
         gstin=store_data.gstin,
+        fssai_number=store_data.fssai_number,
         logo=store_data.logo,
         type=store_data.type,
         admin_username=store_data.admin_username,
-        admin_password=hashed_password,
+        admin_password=encrypted_password,
         status=store_data.status,
         created_at=now,
         updated_at=now,
@@ -211,3 +218,25 @@ async def update_payment_config(
         setattr(existing, key, value)
     await existing.save()
     return existing
+
+
+async def get_store_credentials(store_id: str) -> dict[str, str]:
+    store = await get_store(store_id)
+    settings = Settings()
+    fernet = Fernet(settings.fernet_key.encode())
+    try:
+        decrypted_password = fernet.decrypt(store.admin_password.encode()).decode()
+    except Exception:
+        decrypted_password = store.admin_password
+    return {
+        "admin_username": store.admin_username,
+        "admin_password": decrypted_password,
+    }
+
+
+async def delete_store(store_id: str) -> dict[str, str]:
+    store = await get_store(store_id)
+    store_oid = store.id
+    await store.delete()
+    await User.find(User.store == store_oid).delete()
+    return {"message": "Store and associated admin user deleted", "id": str(store_oid)}

@@ -1,27 +1,13 @@
-# Use Python 3.12 slim image
 FROM python:3.12-slim
 
-# Set working directory
-WORKDIR /app
+ENV PYTHONUNBUFFERED=1
 
-# Install uv
-RUN pip install uv
+RUN pip install --no-cache-dir uv
 
-# Copy dependency files and README (required by pyproject.toml)
-COPY pyproject.toml uv.lock* README.md ./
+RUN uv pip install --system fastapi uvicorn "motor>=3.6,<3.7" "beanie>=1.27,<2.0" pydantic pydantic-settings python-jose bcrypt cryptography python-multipart python-dotenv "qrcode[pil]" pillow pandas openpyxl slowapi email-validator "setuptools<81" bleach
 
-# Install dependencies using uv
-RUN uv sync --frozen --no-dev
+COPY app /app
 
-# Copy application code (simplified approach)
-COPY . .
-
-# Expose port (Cloud Run uses PORT environment variable)
 EXPOSE 8080
 
-# Health check
-# HEALTHCHECK --interval=30s --timeout=30s --start-period=5s --retries=3 \
-#     CMD curl -f http://localhost:8080/health || exit 1
-
-# Start the application
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]

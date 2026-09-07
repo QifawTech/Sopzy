@@ -36,6 +36,8 @@ import type {
   TheatreScreenSummary,
   CreateTheatreScreenPayload,
   UpdateTheatreScreenPayload,
+  DeliveryPartner,
+  UpdateDeliveryPartnerPayload,
   StaffUser,
   CreateStaffPayload,
   UpdateStaffPayload,
@@ -184,6 +186,10 @@ export const storeApi = {
     api.get<Store>(`/admin/store/${storeId}`).then((r) => r.data),
   getByIdSuperAdmin: (storeId: string): Promise<Store> =>
     api.get<Store>(`/super-admin/store/${storeId}`).then((r) => r.data),
+  getCredentials: (storeId: string): Promise<{ admin_username: string; admin_password: string }> =>
+    api.get(`/super-admin/store/${storeId}/credentials`).then((r) => r.data),
+  delete: (storeId: string): Promise<{ message: string }> =>
+    api.delete(`/super-admin/store/${storeId}`).then((r) => r.data),
   create: (data: CreateStorePayload): Promise<CreateStoreResponse> =>
     api.post<CreateStoreResponse>("/store", data).then((r) => r.data),
   register: (data: CreateStorePayload): Promise<CreateStoreResponse> =>
@@ -277,6 +283,15 @@ export const dashboardApi = {
     api.get<DashboardStats>(`/dashboard/store/${storeId}/date-range/${startDate}/${endDate}`).then((r) => r.data),
   getAnalytics: (storeId: string, startDate: string, endDate: string): Promise<DashboardAnalytics> =>
     api.get<DashboardAnalytics>(`/dashboard/store/${storeId}/analytics`, { params: { start_date: startDate, end_date: endDate } }).then((r) => r.data),
+  getSuperAdminOverview: (): Promise<{
+    orders_count: number;
+    total_sales: number;
+    total_stores: number;
+    active_stores: number;
+    total_customers: number;
+    total_delivery_partners: number;
+  }> =>
+    api.get("/dashboard/super-admin/overview").then((r) => r.data),
 };
 
 export const planApi = {
@@ -351,4 +366,91 @@ export const paymentApi = {
     api.post<QRInitiateResponse>("/payments/qr-initiate", { order_id: orderId }).then((r) => r.data),
   getStatus: (orderId: string): Promise<PaymentStatusResponse> =>
     api.get<PaymentStatusResponse>(`/payments/status/${orderId}`).then((r) => r.data),
+};
+
+export const deliveryPartnerApi = {
+  getAll: (page: number = 1, limit: number = 10): Promise<PaginatedResponse<DeliveryPartner>> =>
+    api.get<PaginatedResponse<DeliveryPartner>>("/admin/delivery-partners", { params: { page, limit } }).then((r) => r.data),
+  getById: (partnerId: string): Promise<DeliveryPartner> =>
+    api.get<DeliveryPartner>(`/admin/delivery-partners/${partnerId}`).then((r) => r.data),
+  update: (partnerId: string, data: UpdateDeliveryPartnerPayload): Promise<DeliveryPartner> =>
+    api.patch<DeliveryPartner>(`/admin/delivery-partners/${partnerId}`, data).then((r) => r.data),
+};
+
+export interface CafeOrderItem {
+  order_id: string;
+  store: string;
+  order_total: number;
+  status: string;
+  payment_status: string;
+  order_type: string;
+  taken_by: string | null;
+  taken_by_name: string | null;
+  items_count: number;
+  created_at: string | null;
+  held_at: string | null;
+  amount_collected: number | null;
+  balance_returned: number | null;
+  collected_at: string | null;
+  cash_amount: number | null;
+  upi_amount: number | null;
+  is_split_payment: boolean;
+  payment_method?: string | null;
+  customer_phone?: string | null;
+}
+
+export interface CafeBillResponse {
+  order_id: string;
+  order_total: number;
+  amount_collected: number | null;
+  balance_returned: number | null;
+  payment_status: string;
+  status: string;
+}
+
+export interface CafeUpiQrResponse {
+  order_id: string;
+  order_total: number;
+  qr_string: string;
+  transaction_id: string;
+  expires_in: number;
+  amount: number;
+}
+
+export interface CafeCollectResponse {
+  order_id: string;
+  order_total: number;
+  amount_collected: number;
+  balance_returned: number;
+  payment_status: string;
+  collected_at: string;
+  cash_amount: number | null;
+  upi_amount: number | null;
+  is_split_payment: boolean;
+}
+
+export const cafeApi = {
+  listOrders: (): Promise<CafeOrderItem[]> =>
+    api.get<CafeOrderItem[]>("/cafe/orders").then((r) => r.data),
+  addItems: (orderId: string, items: { item_id: string; item_name: string; item_price: number; quantity: number; row_total: number }[]): Promise<Order> =>
+    api.post<Order>(`/cafe/orders/${orderId}/add-items`, { items }).then((r) => r.data),
+  updateHeldOrder: (orderId: string, items: { item_id: string; item_name: string; item_price: number; quantity: number; row_total: number }[], customerPhone?: string, paymentMethod?: string): Promise<Order> =>
+    api.post<Order>(`/cafe/orders/${orderId}/update-items`, { items, customer_phone: customerPhone, payment_method: paymentMethod }).then((r) => r.data),
+  getBill: (orderId: string): Promise<CafeBillResponse> =>
+    api.get<CafeBillResponse>(`/cafe/orders/${orderId}/bill`).then((r) => r.data),
+  getBillUpiQr: (orderId: string): Promise<CafeUpiQrResponse> =>
+    api.post<CafeUpiQrResponse>(`/cafe/orders/${orderId}/get-bill`, { payment_method: "upi_qr" }).then((r) => r.data),
+  collectPayment: (orderId: string, amountCollected: number, options?: { cash_amount?: number; upi_amount?: number; is_split_payment?: boolean }): Promise<CafeCollectResponse> =>
+    api.post<CafeCollectResponse>(`/cafe/orders/${orderId}/collect-payment`, {
+      amount_collected: amountCollected,
+      cash_amount: options?.cash_amount,
+      upi_amount: options?.upi_amount,
+      is_split_payment: options?.is_split_payment ?? false,
+    }).then((r) => r.data),
+  hold: (orderId: string, paymentMethod?: string): Promise<Order> =>
+    api.post<Order>(`/cafe/orders/${orderId}/hold`, paymentMethod ? { payment_method: paymentMethod } : {}).then((r) => r.data),
+  resume: (orderId: string): Promise<Order> =>
+    api.post<Order>(`/cafe/orders/${orderId}/resume`).then((r) => r.data),
+  cancel: (orderId: string): Promise<Order> =>
+    api.post<Order>(`/cafe/orders/${orderId}/cancel`).then((r) => r.data),
 };
