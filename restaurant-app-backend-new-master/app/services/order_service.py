@@ -239,7 +239,7 @@ async def get_orders_by_store(
     store_oid = PydanticObjectId(store_id)
     query = Order.find(Order.store == store_oid)
     total = await query.count()
-    items = await query.skip(skip).limit(limit).to_list()
+    items = await query.sort(-Order.created_at).skip(skip).limit(limit).to_list()
     return items, total
 
 

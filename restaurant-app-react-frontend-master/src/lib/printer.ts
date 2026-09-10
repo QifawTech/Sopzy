@@ -281,6 +281,56 @@ export function printViaBrowser(html: string): void {
   };
 }
 
+// --- Pre-created print frame (Safari-safe) ---
+// Safari only allows print dialogs tied to the user's click gesture. Creating
+// the iframe synchronously inside the click handler (before any awaited API
+// calls) keeps that association, so the later print() is not blocked.
+
+export function preparePrintFrame(): HTMLIFrameElement {
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.left = "-9999px";
+  iframe.style.top = "-9999px";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc) {
+    document.body.removeChild(iframe);
+    throw new Error("Failed to create print frame");
+  }
+  return iframe;
+}
+
+export function printHtmlIntoFrame(frame: HTMLIFrameElement, html: string): void {
+  const doc = frame.contentDocument || frame.contentWindow?.document;
+  if (!doc) {
+    discardPrintFrame(frame);
+    throw new Error("Failed to create print frame");
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  frame.onload = () => {
+    setTimeout(() => {
+      try {
+        frame.contentWindow?.print();
+      } finally {
+        setTimeout(() => discardPrintFrame(frame), 1000);
+      }
+    }, 200);
+  };
+}
+
+export function discardPrintFrame(frame: HTMLIFrameElement | null): void {
+  if (frame && frame.parentNode) {
+    frame.parentNode.removeChild(frame);
+  }
+}
+
 // --- Unified print function ---
 
 export async function printReceipt(escPosData: Uint8Array, htmlData: string): Promise<void> {

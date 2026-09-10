@@ -17,7 +17,7 @@ import { menuApi, orderApi, quoteApi, cafeApi } from "@/lib/api";
 import type { CafeOrderItem } from "@/lib/api";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { buildHtmlReceipt, buildEscPosReceipt } from "@/lib/receipt";
-import { printReceipt } from "@/lib/printer";
+import { printReceipt, preparePrintFrame, printHtmlIntoFrame, discardPrintFrame, getConnectionMode } from "@/lib/printer";
 import { formatCurrency } from "@/lib/utils";
 import { computeCharges, getStoredChargeConfig, type ChargeConfig } from "@/lib/charges";
 import type { CartItem, MenuItem, Order, MenuCategory } from "@/types";
@@ -190,6 +190,14 @@ const CaptainPosPage: React.FC = () => {
     const finalAmount = isSplitPayment
       ? parseFloat(amountCollected) + Math.max(0, round2(charges.total - parseFloat(amountCollected || "0")))
       : (paymentMethod === "upi" ? charges.total : amt);
+    // Safari only honours print dialogs tied to the click: pre-create the
+    // print frame synchronously here, before any await breaks the gesture.
+    let printFrame: HTMLIFrameElement | null = null;
+    try {
+      printFrame = preparePrintFrame();
+    } catch {
+      printFrame = null;
+    }
     setIsProcessing(true);
     try {
       let activeOrderId = orderId;
@@ -242,7 +250,23 @@ const CaptainPosPage: React.FC = () => {
       if (receiptData) {
         const html = buildHtmlReceipt(receiptData);
         const esc = buildEscPosReceipt(receiptData);
-        printReceipt(esc, html);
+        try {
+          if (printFrame && getConnectionMode() === "browser") {
+            printHtmlIntoFrame(printFrame, html);
+            printFrame = null; // frame removes itself after printing
+          } else {
+            discardPrintFrame(printFrame);
+            printFrame = null;
+            await printReceipt(esc, html);
+          }
+        } catch (err: unknown) {
+          discardPrintFrame(printFrame);
+          printFrame = null;
+          toast.error(err instanceof Error ? err.message : "Printing failed");
+        }
+      } else {
+        discardPrintFrame(printFrame);
+        printFrame = null;
       }
       setPanel("cash-bill-receipt");
       fetchHeldOrders();
@@ -255,6 +279,7 @@ const CaptainPosPage: React.FC = () => {
       setPaymentMethod("cash");
       setIsSplitPayment(false);
     } catch (e: unknown) {
+      discardPrintFrame(printFrame);
       const msg = (e as any)?.response?.data?.detail || (e instanceof Error ? e.message : "Failed to confirm payment");
       toast.error(msg);
     } finally {
@@ -741,11 +766,16 @@ const CaptainPosPage: React.FC = () => {
 
             <button
               onClick={() => {
-                const receiptData = buildReceiptFromOrder(fullBillDetail, chargeConfig);
-                if (receiptData) {
+                try {
+                  const receiptData = buildReceiptFromOrder(fullBillDetail, chargeConfig);
+                  if (!receiptData) return;
                   const html = buildHtmlReceipt(receiptData);
                   const esc = buildEscPosReceipt(receiptData);
-                  printReceipt(esc, html);
+                  printReceipt(esc, html).catch((err: unknown) => {
+                    toast.error(err instanceof Error ? err.message : "Printing failed");
+                  });
+                } catch (err: unknown) {
+                  toast.error(err instanceof Error ? err.message : "Printing failed");
                 }
               }}
               disabled={!fullBillDetail}

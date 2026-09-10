@@ -30,9 +30,12 @@ export function LandingFooter() {
             <ul className="space-y-2">
               <li><Link to="/privacy-policy" className="text-sm text-subtle hover:text-coral transition-colors">Privacy Policy</Link></li>
               <li><Link to="/terms-of-use" className="text-sm text-subtle hover:text-coral transition-colors">Terms of Use</Link></li>
+              <li><Link to="/refund-policy" className="text-sm text-subtle hover:text-coral transition-colors">Refund & Cancellation</Link></li>
+              {/* Temporarily hidden - uncomment to restore:
               <li><Link to="/return-policy" className="text-sm text-subtle hover:text-coral transition-colors">Return & Replacement</Link></li>
               <li><Link to="/digital-products-policy" className="text-sm text-subtle hover:text-coral transition-colors">Digital Products & Subscriptions</Link></li>
               <li><Link to="/custom-orders-policy" className="text-sm text-subtle hover:text-coral transition-colors">Custom Orders & Personalized Solutions Policy</Link></li>
+              */}
             </ul>
           </div>
 

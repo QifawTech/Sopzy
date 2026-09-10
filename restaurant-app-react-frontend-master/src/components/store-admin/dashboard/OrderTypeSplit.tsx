@@ -13,6 +13,11 @@ const TYPE_LABELS: Record<string, string> = {
   online: "Online",
   admin: "In-store",
   customer: "Customer",
+  pos: "POS",
+  captain_pos: "Captain POS",
+  dine_in: "Dine In",
+  takeaway: "Takeaway",
+  delivery: "Delivery",
 };
 
 export function OrderTypeSplit({ data }: OrderTypeSplitProps) {
@@ -45,8 +50,8 @@ export function OrderTypeSplit({ data }: OrderTypeSplitProps) {
   return (
     <div className="bg-white rounded-xl border border-card-border p-6">
       <h3 className="text-sm font-semibold text-heading mb-4">Order Breakdown</h3>
-      <div className="flex items-center gap-8">
-        <div className="relative w-52 h-52 shrink-0">
+      <div className="flex flex-wrap items-center gap-6">
+        <div className="relative w-44 h-44 sm:w-52 sm:h-52 shrink-0">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
@@ -88,7 +93,7 @@ export function OrderTypeSplit({ data }: OrderTypeSplitProps) {
             <span className="text-lg font-bold text-heading">{totalCount}</span>
           </div>
         </div>
-        <div className="flex-1 space-y-3">
+        <div className="flex-1 min-w-[170px] space-y-3">
           {chartData.map((item, index) => (
             <div key={item.name} className="flex items-center gap-2.5">
               <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: COLORS[index % COLORS.length] }} />

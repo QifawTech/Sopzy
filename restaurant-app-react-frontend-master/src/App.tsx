@@ -36,6 +36,10 @@ const landingRoutes: RouteObject[] = [
         lazy: () => import("@/pages/legal/TermsOfUsePage").then((m) => ({ Component: m.default })),
       },
       {
+        path: "/refund-policy",
+        lazy: () => import("@/pages/legal/RefundPolicyPage").then((m) => ({ Component: m.default })),
+      },
+      {
         path: "/return-policy",
         lazy: () => import("@/pages/legal/ReturnPolicyPage").then((m) => ({ Component: m.default })),
       },

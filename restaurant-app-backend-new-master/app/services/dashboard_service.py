@@ -146,12 +146,21 @@ async def get_dashboard_analytics(
         {
             "$group": {
                 "_id": None,
+                # Cash leg counts NET sales, not tendered cash: pure-cash orders
+                # store amount_collected (includes change) in cash_amount,
+                # so use order_total for them; split orders use cash_amount.
                 "cash_total": {
                     "$sum": {
                         "$cond": [
-                            {"$or": [{"$eq": ["$payment_method", "cash"]}, "$is_split_payment"]},
+                            "$is_split_payment",
                             {"$ifNull": ["$cash_amount", 0]},
-                            0
+                            {
+                                "$cond": [
+                                    {"$eq": ["$payment_method", "cash"]},
+                                    {"$ifNull": ["$order_total", 0]},
+                                    0,
+                                ]
+                            },
                         ]
                     }
                 },
