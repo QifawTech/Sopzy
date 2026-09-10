@@ -1,0 +1,26 @@
+# Flutter/Dart (regenerable - run `flutter pub get` / `flutter build` on the Mac)
+**/build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+# Android
+**/android/.gradle/
+**/android/app/build/
+**/android/local.properties
+# iOS
+**/ios/Pods/
+**/ios/.symlinks/
+# IDE
+.idea/
+*.iml
+# OS
+.DS_Store
+Thumbs.db
+# Local/dev junk (never commit)
+*.log
+*.err
+*.out
+build.zip

@@ -1,0 +1,70 @@
+import '../repositories/repositories.dart';
+import '../entities/entities.dart';
+
+class GetAllStores {
+  final StoreRepository repo;
+  GetAllStores(this.repo);
+  Future<List<Store>> call() => repo.getAllStores();
+}
+
+class GetCategories {
+  final StoreRepository repo;
+  GetCategories(this.repo);
+  Future<List<Category>> call(String storeId) => repo.getCategories(storeId);
+}
+
+class GetMenuItems {
+  final StoreRepository repo;
+  GetMenuItems(this.repo);
+  Future<List<MenuItem>> call(String storeId) => repo.getMenuItems(storeId);
+}
+
+class SearchAll {
+  final StoreRepository repo;
+  SearchAll(this.repo);
+  Future<SearchResults> call(String query) => repo.searchAll(query);
+}
+
+class SearchStores {
+  final StoreRepository repo;
+  SearchStores(this.repo);
+  Future<List<Store>> call(String query) => repo.searchStores(query);
+}
+
+class SearchItems {
+  final StoreRepository repo;
+  SearchItems(this.repo);
+  Future<List<MenuItem>> call(String query, {String? storeId}) => repo.searchItems(query, storeId: storeId);
+}
+
+class SearchCategories {
+  final StoreRepository repo;
+  SearchCategories(this.repo);
+  Future<List<Category>> call(String query, {String? storeId}) => repo.searchCategories(query, storeId: storeId);
+}
+
+class Login {
+  final AuthRepository repo;
+  Login(this.repo);
+  Future<void> call({required String username, required String password}) =>
+    repo.login(username: username, password: password);
+}
+
+class Register {
+  final AuthRepository repo;
+  Register(this.repo);
+  Future<void> call({required String name, required String email, required String phone, required String username, required String password, String? profileImage}) =>
+    repo.register(name: name, email: email, phone: phone, username: username, password: password, profileImage: profileImage);
+}
+
+class Logout {
+  final AuthRepository repo;
+  Logout(this.repo);
+  Future<void> call() => repo.logout();
+}
+
+class IsLoggedIn {
+  final AuthRepository repo;
+  IsLoggedIn(this.repo);
+  Future<bool> call() => repo.isLoggedIn();
+}
