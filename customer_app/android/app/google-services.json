@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "5992653612",
+    "project_id": "sopzy-9abe4",
+    "storage_bucket": "sopzy-9abe4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:5992653612:android:4c34935b06ea03fa064289",
+        "android_client_info": {
+          "package_name": "in.sopzy.sopzy_customer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCjZClpLCMudVlJlGVvhrwlS4oLvhyRqOE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

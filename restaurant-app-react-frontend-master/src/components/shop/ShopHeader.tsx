@@ -1,4 +1,5 @@
-import { Search, Sun, Moon } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Search, Sun, Moon, Receipt } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { MenuCategory } from "@/types";
 
@@ -12,6 +13,8 @@ interface ShopHeaderProps {
   onSearchChange: (query: string) => void;
   isDark: boolean;
   onToggleTheme: () => void;
+  lastRef?: string | null;
+  minimal?: boolean;
 }
 
 export function ShopHeader({
@@ -24,6 +27,8 @@ export function ShopHeader({
   onSearchChange,
   isDark,
   onToggleTheme,
+  lastRef,
+  minimal,
 }: ShopHeaderProps) {
   return (
     <div className="sticky top-0 z-40 bg-white dark:bg-gray-900 border-b border-card-border dark:border-gray-700 transition-colors">
@@ -32,6 +37,15 @@ export function ShopHeader({
           <img src={storeLogo} alt={storeName} className="w-9 h-9 rounded-lg object-cover" />
         ) : null}
         <h1 className="text-lg font-bold text-heading dark:text-white flex-1">{storeName}</h1>
+        {lastRef && (
+          <Link
+            to={`/tsp-return?ref=${encodeURIComponent(lastRef)}`}
+            aria-label="View last payment"
+            className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-subtle dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+          >
+            <Receipt size={18} />
+          </Link>
+        )}
         <button
           onClick={onToggleTheme}
           className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-subtle dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
@@ -40,6 +54,7 @@ export function ShopHeader({
         </button>
       </div>
 
+      {!minimal && (
       <div className="px-4 pb-3">
         <div className="relative">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle dark:text-gray-400" />
@@ -52,7 +67,9 @@ export function ShopHeader({
           />
         </div>
       </div>
+      )}
 
+      {!minimal && (
       <div className="px-4 pb-3 flex gap-2 overflow-x-auto scrollbar-hide">
         <button
           onClick={() => onCategorySelect(null)}
@@ -80,6 +97,7 @@ export function ShopHeader({
           </button>
         ))}
       </div>
+      )}
     </div>
   );
 }

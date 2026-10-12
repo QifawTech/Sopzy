@@ -4,6 +4,7 @@ import { Pencil, Loader2, Eye, EyeOff } from "lucide-react";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { toast } from "sonner";
 import { storeApi } from "@/lib/api";
+import { StorePinMap } from "@/components/super-admin/stores/StorePinMap";
 import type { Store, StoreType, StoreSubscriptionResponse } from "@/types";
 
 export default function ViewStorePage() {
@@ -123,6 +124,22 @@ export default function ViewStorePage() {
               <input type="checkbox" id="vs-status" checked={editData.status ?? true} onChange={(e) => setEditData((p) => ({ ...p, status: e.target.checked }))} className="w-4 h-4" />
               <label htmlFor="vs-status" className="text-sm text-heading">Active</label>
             </div>
+            <div className="flex items-center gap-2">
+              <input type="checkbox" id="vs-allow-delete" checked={!!editData.allow_order_delete} onChange={(e) => setEditData((p) => ({ ...p, allow_order_delete: e.target.checked }))} className="w-4 h-4" />
+              <label htmlFor="vs-allow-delete" className="text-sm text-heading">Allow order delete (store sees delete icon)</label>
+            </div>
+            <div>
+              <label htmlFor="vs-mid" className="block text-sm font-medium text-heading mb-1.5">PhonePe MID (sandbox: test MID)</label>
+              <input id="vs-mid" type="text" value={editData.phonepe_mid ?? ""} onChange={(e) => setEditData((p) => ({ ...p, phonepe_mid: e.target.value }))} placeholder="TSPQIFAWUAT" className="w-full px-3 py-2.5 text-sm rounded-lg border border-card-border text-heading" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-heading mb-1.5">Shop location pin (delivery distance measured from here)</label>
+              <StorePinMap
+                lat={editData.lat ?? null}
+                lng={editData.lng ?? null}
+                onChange={(la, ln) => setEditData((p) => ({ ...p, lat: la, lng: ln }))}
+              />
+            </div>
             <div className="flex gap-3">
               <button onClick={handleSave} disabled={isSaving} className="flex items-center gap-2 px-4 py-2.5 bg-coral text-white text-sm font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
                 {isSaving ? <Loader2 size={16} className="animate-spin" /> : null}
@@ -139,6 +156,12 @@ export default function ViewStorePage() {
                 <p className="text-sm text-heading">{String(store[f.key] || "-")}</p>
               </div>
             ))}
+            <div>
+              <p className="text-xs font-medium text-subtle uppercase tracking-wider mb-1">Location pin</p>
+              <p className="text-sm text-heading">
+                {store.lat != null && store.lng != null ? `${store.lat.toFixed(5)}, ${store.lng.toFixed(5)}` : "No pin — fee uses base only"}
+              </p>
+            </div>
           </div>
         )}
       </div>

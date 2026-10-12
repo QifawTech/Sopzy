@@ -26,6 +26,15 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
     frontend_app_url: str = "http://localhost:5173"
     cors_origins: list[str] = ["*"]
+    menu_images_bucket: str = "restaurant-app-menu-files"
+    aws_region: str = "ap-south-2"
+    # PhonePe TSP (partner). Sandbox creds in local .env only, never code.
+    # Production values live in ECS task definition, never in files.
+    phonepe_tsp_base: str = "https://api-preprod.phonepe.com/apis/pg-sandbox"
+    phonepe_tsp_client_id: str = ""
+    phonepe_tsp_client_version: int = 1
+    phonepe_tsp_client_secret: str = ""
+    phonepe_tsp_platform_mid: str = ""
 
 
 @lru_cache

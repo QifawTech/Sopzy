@@ -43,6 +43,46 @@ class StoreRemoteDataSource {
     final data = await client.get('/search/all', query: {'q': query, 'limit': '10'});
     return SearchResultsModel.fromJson(data as Map<String, dynamic>);
   }
+
+  Future<List<BannerModel>> getGlobalBanners() async {
+    final data = await client.get('/banners/global');
+    return (data as List).map((e) => BannerModel.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<BannerModel>> getStoreBanners(String storeId) async {
+    final data = await client.get('/banners/store/$storeId');
+    return (data as List).map((e) => BannerModel.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<String>> getStoreTopDishes(String storeId) async {
+    final data = await client.get('/home/store-top-dishes', query: {'store_id': storeId});
+    return (data as List).map((e) => e.toString()).where((u) => u.isNotEmpty).toList();
+  }
+
+  Future<List<MenuItemModel>> getHomeCombos() async {
+    final data = await client.get('/home/combos');
+    return (data as List).map((e) => MenuItemModel.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<String>> getHomeCategories() async {
+    final data = await client.get('/home/categories');
+    return (data as List).map((e) => (e as Map<String, dynamic>)['name']?.toString() ?? '').where((n) => n.isNotEmpty).toList();
+  }
+
+  Future<List<GlobalCategoryModel>> getGlobalCategories() async {
+    final data = await client.get('/global-categories/public');
+    return (data as List).map((e) => GlobalCategoryModel.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<MenuItemModel>> getCategoryItems(String term) async {
+    final data = await client.get('/home/category-items', query: {'q': term});
+    return (data as List).map((e) => MenuItemModel.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<Map<String, dynamic>> getHallMenu(String hallId) async {
+    final data = await client.get('/home/hall-menu', query: {'hall_id': hallId});
+    return data as Map<String, dynamic>;
+  }
 }
 
 class AuthRemoteDataSource {
@@ -72,13 +112,67 @@ class AuthRemoteDataSource {
       'username': username,
       'password': password,
     });
-    await client.setToken(data['access_token'] as String);
+    await client.setTokens(
+      accessToken: data['access_token'] as String?,
+      refreshToken: data['refresh_token'] as String?,
+    );
   }
 
-  Future<void> logout() => client.setToken(null);
+  Future<void> logout() => client.setTokens(accessToken: null, refreshToken: null);
 
   Future<bool> isLoggedIn() async {
     await client.init();
     return client.isAuthenticated;
+  }
+
+  Future<CustomerProfileModel> getProfile() async {
+    await client.init();
+    final data = await client.get('/customer/me');
+    return CustomerProfileModel.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<CustomerProfileModel> updateProfile({String? name, String? phone, String? profileImage}) async {
+    await client.init();
+    final data = await client.patch('/customer/me', body: {
+      if (name != null) 'name': name,
+      if (phone != null) 'phone': phone,
+      if (profileImage != null) 'profile_image': profileImage,
+    });
+    return CustomerProfileModel.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<CustomerAddressModel>> getAddresses() async {
+    await client.init();
+    final data = await client.get('/customer/addresses');
+    return ((data as List?) ?? [])
+        .map((e) => CustomerAddressModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<CustomerAddressModel> addAddress({
+    required String label,
+    String? flat,
+    required String address,
+    String? landmark,
+    String? phone,
+    required double lat,
+    required double lng,
+  }) async {
+    await client.init();
+    final data = await client.post('/customer/addresses', body: {
+      'label': label,
+      if (flat != null && flat.isNotEmpty) 'flat': flat,
+      'address': address,
+      if (landmark != null && landmark.isNotEmpty) 'landmark': landmark,
+      if (phone != null && phone.isNotEmpty) 'phone': phone,
+      'lat': lat,
+      'lng': lng,
+    });
+    return CustomerAddressModel.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteAddress(String id) async {
+    await client.init();
+    await client.delete('/customer/addresses/$id');
   }
 }

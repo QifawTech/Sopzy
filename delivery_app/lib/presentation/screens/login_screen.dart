@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../core/config/app_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../blocs/auth_bloc.dart';
 
@@ -24,17 +25,33 @@ class _LoginViewState extends State<_LoginView> {
   final _formKey = GlobalKey<FormState>();
   final _usernameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _urlCtrl = TextEditingController(text: AppConfig.customUrl ?? AppConfig.apiBaseUrl);
   bool _obscure = true;
+  bool _savingUrl = false;
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     context.read<AuthBloc>().add(AuthLoginRequested(_usernameCtrl.text.trim(), _passwordCtrl.text));
   }
 
+  Future<void> _saveUrl() async {
+    setState(() => _savingUrl = true);
+    await AppConfig.setCustomUrl(_urlCtrl.text);
+    if (!mounted) return;
+    setState(() {
+      _savingUrl = false;
+      _urlCtrl.text = AppConfig.apiBaseUrl;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Backend saved: ${AppConfig.apiBaseUrl}')),
+    );
+  }
+
   @override
   void dispose() {
     _usernameCtrl.dispose();
     _passwordCtrl.dispose();
+    _urlCtrl.dispose();
     super.dispose();
   }
 
@@ -83,7 +100,24 @@ class _LoginViewState extends State<_LoginView> {
                       ),
                       validator: (v) => v == null || v.isEmpty ? 'Required' : null,
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _urlCtrl,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(
+                        labelText: 'Backend URL (temp for testing)',
+                        hintText: 'https://xyz.trycloudflare.com',
+                        prefixIcon: Icon(Icons.link_outlined),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _savingUrl ? null : _saveUrl,
+                        child: Text(_savingUrl ? 'Saving...' : 'Save URL'),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     ElevatedButton(
                       onPressed: loading ? null : _submit,
                       child: loading ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))

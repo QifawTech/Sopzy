@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
 import { X, Upload, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { handleImageUpload } from "@/lib/upload";
 import { menuApi } from "@/lib/api";
+import { formatCurrency } from "@/lib/utils";
 import type { MenuItem, MenuCategory } from "@/types";
+import { VariantAddOnEditor, toVariants, toAddOns, toRows } from "./VariantAddOnEditor";
 
 interface EditItemDialogProps {
   isOpen: boolean;
@@ -10,34 +13,47 @@ interface EditItemDialogProps {
   onClose: () => void;
   categories: MenuCategory[];
   onSuccess: () => void;
+  isRestaurant?: boolean;
 }
 
-export function EditItemDialog({ isOpen, item, onClose, categories, onSuccess }: EditItemDialogProps) {
+export function EditItemDialog({ isOpen, item, onClose, categories, onSuccess, isRestaurant }: EditItemDialogProps) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [category, setCategory] = useState("");
+  const [description, setDescription] = useState("");
   const [status, setStatus] = useState(true);
-  const [imageBase64, setImageBase64] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [variants, setVariants] = useState<{ name: string; price: string }[]>([]);
+  const [addOns, setAddOns] = useState<{ name: string; price: string }[]>([]);
+  const [freeDelivery, setFreeDelivery] = useState(false);
+  const [offerOn, setOfferOn] = useState(false);
+  const [discountPct, setDiscountPct] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     if (item) {
       setName(item.name);
       setPrice(String(item.price));
       setCategory(item.category);
+      setDescription(item.description || "");
       setStatus(item.status);
-      setImageBase64(item.image || "");
+      setImageUrl(item.image || "");
+      setVariants(toRows(item.variants));
+      setAddOns(toRows(item.add_ons));
+      setFreeDelivery(!!item.free_delivery);
+      setOfferOn((item.discount_percent ?? 0) > 0);
+      setDiscountPct(item.discount_percent ? String(item.discount_percent) : "");
     }
   }, [item]);
 
   if (!isOpen || !item) return null;
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => setImageBase64(reader.result as string);
-    reader.readAsDataURL(file);
+    const url = await handleImageUpload(file, setUploading);
+    if (url) setImageUrl(url);
   };
 
   const handleSubmit = async (e: React.FormEvent): Promise<void> => {
@@ -52,8 +68,13 @@ export function EditItemDialog({ isOpen, item, onClose, categories, onSuccess }:
         name: name.trim(),
         price: Number(price),
         category,
+        description: description.trim() || undefined,
         status,
-        image: imageBase64 || undefined,
+        image: imageUrl || undefined,
+        ...(isRestaurant ? { variants: toVariants(variants), add_ons: toAddOns(addOns) } : {}),
+        free_delivery: freeDelivery,
+        offer_type: offerOn ? "percent" : "none",
+        discount_percent: offerOn ? Math.min(90, Math.max(0, parseFloat(discountPct) || 0)) : 0,
       });
       toast.success("Item updated successfully");
       onSuccess();
@@ -89,20 +110,81 @@ export function EditItemDialog({ isOpen, item, onClose, categories, onSuccess }:
             <label className="block text-sm font-medium text-heading mb-1.5">Price *</label>
             <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} min="0" step="0.01" className="w-full px-3 py-2.5 text-sm" />
           </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Description</label>
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short description" rows={2} className="w-full px-3 py-2.5 text-sm" />
+          </div>
+          {item.is_combo && (
+            <p className="text-xs text-subtle bg-coral/5 border border-coral/20 rounded-lg px-3 py-2">
+              Combo of {(item.combo_items ?? []).length} items. Contents are fixed at creation.
+            </p>
+          )}
+          {isRestaurant && (
+            <VariantAddOnEditor variants={variants} addOns={addOns} onVariantsChange={setVariants} onAddOnsChange={setAddOns} />
+          )}
           <div className="flex items-center gap-2">
             <input type="checkbox" id="edit-status" checked={status} onChange={(e) => setStatus(e.target.checked)} className="w-4 h-4" />
             <label htmlFor="edit-status" className="text-sm text-heading">Active</label>
+          </div>
+          <div className="border border-card-border rounded-lg p-3 space-y-3">
+            <p className="text-sm font-medium text-heading">Online offers <span className="text-xs font-normal text-subtle">(app only, POS ignores)</span></p>
+            <label className="flex items-center justify-between gap-2 cursor-pointer">
+              <span className="text-sm text-heading">Free delivery</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={freeDelivery}
+                onClick={() => setFreeDelivery((v) => !v)}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${freeDelivery ? "bg-green-500" : "bg-gray-300"}`}
+              >
+                <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ease-in-out translate-y-0.5 ${freeDelivery ? "translate-x-4.5" : "translate-x-0.5"}`} />
+              </button>
+            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="edit-discount" className="text-sm text-heading">Discount</label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={offerOn}
+                onClick={() => setOfferOn((v) => !v)}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${offerOn ? "bg-green-500" : "bg-gray-300"}`}
+              >
+                <span className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ease-in-out translate-y-0.5 ${offerOn ? "translate-x-4.5" : "translate-x-0.5"}`} />
+              </button>
+            </div>
+            {offerOn && (
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="edit-discount" className="text-sm text-subtle">Discount %</label>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-subtle">
+                    {(parseFloat(price) || 0) > 0 && (parseFloat(discountPct) || 0) > 0
+                      ? `-${formatCurrency(((parseFloat(price) || 0) * Math.min(90, Math.max(0, parseFloat(discountPct) || 0))) / 100)}`
+                      : ""}
+                  </span>
+                  <input
+                    id="edit-discount"
+                    type="number"
+                    value={discountPct}
+                    onChange={(e) => setDiscountPct(e.target.value)}
+                    placeholder="0"
+                    min="0"
+                    max="90"
+                    className="w-20 px-2 py-1.5 text-sm border border-card-border rounded-lg text-right"
+                  />
+                </div>
+              </div>
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Image</label>
             <label className="flex items-center gap-2 px-3 py-2.5 border border-card-border rounded-lg cursor-pointer hover:bg-muted-bg">
               <Upload size={16} className="text-subtle" />
-              <span className="text-sm text-subtle">Change image</span>
+              <span className="text-sm text-subtle">{uploading ? "Uploading..." : "Change image"}</span>
               <input type="file" accept="image/*" onChange={handleImageChange} className="hidden" />
             </label>
-            {imageBase64 && <img src={imageBase64} alt="Preview" className="mt-2 w-16 h-16 rounded-lg object-cover" />}
+            {imageUrl && <img src={imageUrl} alt="Preview" className="mt-2 w-16 h-16 rounded-lg object-cover" />}
           </div>
-          <button type="submit" disabled={isLoading} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-coral text-white font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
+          <button type="submit" disabled={isLoading || uploading} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-coral text-white font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
             {isLoading ? <Loader2 size={16} className="animate-spin" /> : null}
             {isLoading ? "Saving..." : "Save Changes"}
           </button>

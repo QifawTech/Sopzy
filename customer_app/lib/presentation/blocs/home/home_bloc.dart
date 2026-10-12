@@ -1,7 +1,10 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../core/error/failures.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../domain/usecases/usecases.dart';
+
+String _errorMessage(Object e) => e is Failure ? e.message : e.toString();
 
 abstract class HomeEvent extends Equatable {
   const HomeEvent();
@@ -52,12 +55,15 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   }
 
   Future<void> _onLoad(HomeLoadRequested event, Emitter<HomeState> emit) async {
-    emit(HomeLoading());
+    final previous = state is HomeLoaded ? state as HomeLoaded : null;
+    // First open shows loader. Refresh keeps the old stores on screen
+    // and swaps quietly, like Swiggy. No blink.
+    if (previous == null) emit(HomeLoading());
     try {
       final stores = await getAllStores();
       emit(HomeLoaded(stores: stores));
     } catch (e) {
-      emit(HomeError(e.toString()));
+      if (previous == null) emit(HomeError(_errorMessage(e)));
     }
   }
 
@@ -73,7 +79,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       final results = await searchAll(query);
       emit(HomeLoaded(stores: stores, searchResults: results, searchQuery: query));
     } catch (e) {
-      emit(HomeError(e.toString()));
+      emit(HomeError(_errorMessage(e)));
     }
   }
 

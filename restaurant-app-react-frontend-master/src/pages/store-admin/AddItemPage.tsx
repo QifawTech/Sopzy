@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Upload, Loader2 } from "lucide-react";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { toast } from "sonner";
+import { handleImageUpload } from "@/lib/upload";
 import { menuApi } from "@/lib/api";
 import type { MenuCategory } from "@/types";
 
@@ -16,6 +17,7 @@ export default function AddItemPage() {
   const [status, setStatus] = useState(true);
   const [imageBase64, setImageBase64] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     if (storeId) {
@@ -23,12 +25,11 @@ export default function AddItemPage() {
     }
   }, [storeId]);
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => setImageBase64(reader.result as string);
-    reader.readAsDataURL(file);
+    const url = await handleImageUpload(file, setUploading);
+    if (url) setImageBase64(url);
   };
 
   const handleSubmit = async (e: React.FormEvent): Promise<void> => {
@@ -81,7 +82,7 @@ export default function AddItemPage() {
           </label>
           {imageBase64 && <img src={imageBase64} alt="Preview" className="mt-2 w-16 h-16 rounded-lg object-cover" />}
         </div>
-        <button type="submit" disabled={isLoading} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-coral text-white font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
+                  <button type="submit" disabled={isLoading || uploading} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-coral text-white font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
           {isLoading ? <Loader2 size={16} className="animate-spin" /> : null}
           {isLoading ? "Adding..." : "Add Item"}
         </button>

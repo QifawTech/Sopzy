@@ -3,8 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { Upload, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { toast } from "sonner";
+import { handleImageUpload } from "@/lib/upload";
 import { storeApi } from "@/lib/api";
 import { usePlans } from "@/lib/queries";
+import { StorePinMap } from "@/components/super-admin/stores/StorePinMap";
 import type { StoreType } from "@/types";
 
 export default function CreateStorePage() {
@@ -16,6 +18,8 @@ export default function CreateStorePage() {
   const [gstin, setGstin] = useState("");
   const [fssaiNumber, setFssaiNumber] = useState("");
   const [address, setAddress] = useState("");
+  const [shopLat, setShopLat] = useState<number | null>(null);
+  const [shopLng, setShopLng] = useState<number | null>(null);
   const [adminUsername, setAdminUsername] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -24,14 +28,14 @@ export default function CreateStorePage() {
   const [billingCycle, setBillingCycle] = useState("monthly");
   const [menuFile, setMenuFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const { data: plansData } = usePlans(1, 50);
 
-  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => setLogoBase64(reader.result as string);
-    reader.readAsDataURL(file);
+    const url = await handleImageUpload(file, setUploading);
+    if (url) setLogoBase64(url);
   };
 
   const handleSubmit = async (e: React.FormEvent): Promise<void> => {
@@ -42,7 +46,7 @@ export default function CreateStorePage() {
     }
     setIsLoading(true);
     try {
-      const store = await storeApi.create({ name, type, email, phone, gstin, fssai_number: fssaiNumber, address, admin_username: adminUsername, admin_password: adminPassword, logo: logoBase64 || undefined, subscription: { plan_slug: planSlug, billing_cycle: billingCycle } });
+      const store = await storeApi.create({ name, type, email, phone, gstin, fssai_number: fssaiNumber, address, admin_username: adminUsername, admin_password: adminPassword, logo: logoBase64 || undefined, lat: shopLat, lng: shopLng, subscription: { plan_slug: planSlug, billing_cycle: billingCycle } });
       if (menuFile) {
         await storeApi.importMenuFile(store.id, menuFile);
       }
@@ -110,6 +114,10 @@ export default function CreateStorePage() {
           <label className="block text-sm font-medium text-heading mb-1.5">Address *</label>
           <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} className="w-full px-3 py-2.5 text-sm" />
         </div>
+        <div>
+          <label className="block text-sm font-medium text-heading mb-1.5">Shop location pin (delivery distance measured from here)</label>
+          <StorePinMap lat={shopLat} lng={shopLng} onChange={(la, ln) => { setShopLat(la); setShopLng(ln); }} />
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Admin Username *</label>
@@ -141,7 +149,7 @@ export default function CreateStorePage() {
             </label>
           </div>
         </div>
-        <button type="submit" disabled={isLoading} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-coral text-white font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
+        <button type="submit" disabled={isLoading || uploading} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-coral text-white font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
           {isLoading ? <Loader2 size={16} className="animate-spin" /> : null}
           {isLoading ? "Creating..." : "Create Store"}
         </button>

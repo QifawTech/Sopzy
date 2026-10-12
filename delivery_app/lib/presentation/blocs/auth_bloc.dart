@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/error/failures.dart';
+import '../../push_service.dart';
 import '../../data/datasources/datasource.dart';
 import '../../data/models/models.dart';
 
@@ -89,6 +90,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       final profile = await dataSource.getProfile();
       debugPrint('[AUTH] Check profile success: ${profile.name}');
+      await PushService.uploadToken('/delivery/fcm-token');
       emit(profile.isApproved ? AuthAuthenticated(profile) : AuthPendingApproval(profile));
     } catch (e) {
       debugPrint('[AUTH] Check profile error: $e');
@@ -106,6 +108,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       debugPrint('[AUTH] Login API success, fetching profile...');
       final profile = await dataSource.getProfile();
       debugPrint('[AUTH] Profile fetched: ${profile.name}, approved: ${profile.isApproved}');
+      await PushService.uploadToken('/delivery/fcm-token');
       if (profile.isApproved) {
         emit(AuthAuthenticated(profile));
         debugPrint('[AUTH] AuthAuthenticated emitted');

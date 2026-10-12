@@ -15,4 +15,9 @@ abstract class AuthRepository {
   Future<void> login({required String username, required String password});
   Future<void> logout();
   Future<bool> isLoggedIn();
+  Future<CustomerProfile> getProfile();
+  Future<CustomerProfile> updateProfile({String? name, String? phone, String? profileImage});
+  Future<List<CustomerAddress>> getAddresses();
+  Future<CustomerAddress> addAddress({required String label, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng});
+  Future<void> deleteAddress(String id);
 }

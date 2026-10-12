@@ -25,12 +25,15 @@ class DeliveryAuthDataSource {
     });
     return DeliveryPartnerModel.fromJson(data as Map<String, dynamic>);
   }
-
   Future<void> login({required String username, required String password}) async {
     final data = await client.post('/delivery/login', body: {
-      'username': username, 'password': password,
+      'username': username,
+      'password': password,
     });
-    await client.setToken(data['access_token'] as String);
+    await client.setTokens(
+      accessToken: data['access_token'] as String?,
+      refreshToken: data['refresh_token'] as String?,
+    );
   }
 
   Future<DeliveryPartnerModel> getProfile() async {
@@ -38,7 +41,23 @@ class DeliveryAuthDataSource {
     return DeliveryPartnerModel.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<void> logout() => client.setToken(null);
+  Future<void> updateMyProfile({
+    String? name,
+    String? phone,
+    String? vehicleType,
+    String? vehicleName,
+    String? profileImage,
+  }) async {
+    await client.patch('/delivery/me', body: {
+      if (name != null) 'name': name,
+      if (phone != null) 'phone': phone,
+      if (vehicleType != null) 'vehicle_type': vehicleType,
+      if (vehicleName != null) 'vehicle_name': vehicleName,
+      if (profileImage != null) 'profile_image': profileImage,
+    });
+  }
+
+  Future<void> logout() => client.setTokens(accessToken: null, refreshToken: null);
 
   Future<bool> isLoggedIn() async {
     await client.init();

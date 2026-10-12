@@ -75,6 +75,9 @@ async def list_stores(
 @router.get("/store/{store_id}")
 async def get_store_public(store_id: str) -> dict[str, Any]:
     store = await get_store(store_id)
+    from app.services.order_service import get_delivery_pay
+
+    pay = await get_delivery_pay()
     return {
         "_id": str(store.id),
         "name": store.name,
@@ -84,9 +87,23 @@ async def get_store_public(store_id: str) -> dict[str, Any]:
         "status": store.status,
         "delivery_fee_enabled": store.delivery_fee_enabled,
         "delivery_fee": store.delivery_fee,
+        "lat": store.lat,
+        "lng": store.lng,
+        "cust_base": pay["cust_base"],
+        "cust_per_km": pay["cust_per_km"],
+        "cust_free_km": pay["cust_free_km"],
         "gst_enabled": store.gst_enabled,
         "gst_percent": store.gst_percent,
         "gst_inclusive": store.gst_inclusive,
+        "allow_captain_print": store.allow_captain_print,
+        "ask_before_print": store.ask_before_print,
+        "allow_order_delete": store.allow_order_delete,
+        "court_code": store.court_code,
+        "auto_qr": store.auto_qr,
+        "phonepe_mid": store.phonepe_mid,
+        "food_court_id": str(store.food_court_id) if store.food_court_id else None,
+        "revenue_percent": store.revenue_percent,
+        "approval": store.approval,
     }
 
 

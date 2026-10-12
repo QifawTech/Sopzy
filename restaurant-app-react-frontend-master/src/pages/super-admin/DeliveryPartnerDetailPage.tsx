@@ -23,6 +23,12 @@ export default function DeliveryPartnerDetailPage() {
     enabled: !!partnerId,
   });
 
+  const { data: trips } = useQuery({
+    queryKey: ["delivery-partner-trips", partnerId],
+    queryFn: () => deliveryPartnerApi.getOrders(partnerId!),
+    enabled: !!partnerId,
+  });
+
   const approveMutation = useMutation({
     mutationFn: () => deliveryPartnerApi.update(partner!.id, { is_active: true, is_approved: true }),
     onSuccess: () => {
@@ -129,6 +135,33 @@ export default function DeliveryPartnerDetailPage() {
               <p className="text-sm text-red-700">{partner.rejection_reason}</p>
             </div>
           )}
+
+          <div className="bg-white rounded-xl border border-card-border overflow-hidden">
+            <div className="px-5 py-4 border-b border-card-border">
+              <h3 className="text-sm font-semibold text-heading">Delivered Orders ({trips?.length ?? 0})</h3>
+            </div>
+            {!trips || trips.length === 0 ? (
+              <p className="text-sm text-subtle text-center py-6">No deliveries yet</p>
+            ) : (
+              <div className="divide-y divide-card-border">
+                {trips.map((o) => (
+                  <button
+                    key={o._id || o.order_id}
+                    onClick={() => navigate(`/admin/orders/${o.order_id || o._id}`)}
+                    className="w-full flex items-center justify-between px-5 py-3 hover:bg-muted-bg transition-colors text-left"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-heading truncate">{o.order_id}</p>
+                      <p className="text-xs text-subtle capitalize">{o.status}</p>
+                    </div>
+                    <div className="text-right shrink-0 ml-3">
+                      <p className="text-sm font-semibold text-heading">{(o.rider_payout ?? 0) > 0 ? `Rs. ${o.rider_payout}` : ""}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="space-y-6">

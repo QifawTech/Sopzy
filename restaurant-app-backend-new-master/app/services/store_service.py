@@ -60,6 +60,21 @@ async def create_store(
         store_id=store_id,
     )
 
+    join_code = (getattr(store_data, "court_code", None) or "").strip().upper()
+    join_hall = None
+    if join_code and store_data.type != "food_court":
+        join_hall = await Store.find_one(
+            Store.type == "food_court", Store.court_code == join_code
+        )
+        if join_hall is None:
+            raise HTTPException(status_code=400, detail="Invalid food court code")
+        # Counter join: short form. Hall details inherited.
+        if not store_data.address:
+            store_data.address = join_hall.address
+        if not store_data.gstin:
+            store_data.gstin = join_hall.gstin
+        if not store_data.fssai_number:
+            store_data.fssai_number = join_hall.fssai_number or ""
     hashed_password = get_password_hash(store_data.admin_password)
     now = datetime.now(UTC)
 
@@ -80,9 +95,24 @@ async def create_store(
         admin_username=store_data.admin_username,
         admin_password=encrypted_password,
         status=store_data.status,
+        lat=store_data.lat,
+        lng=store_data.lng,
         created_at=now,
         updated_at=now,
     )
+    if store_data.type == "food_court":
+        import secrets
+
+        store.court_code = f"FC-{secrets.token_hex(2).upper()}"
+    join_code = (getattr(store_data, "court_code", None) or "").strip().upper()
+    if join_code and store_data.type != "food_court":
+        hall = await Store.find_one(
+            Store.type == "food_court", Store.court_code == join_code
+        )
+        if hall is None:
+            raise HTTPException(status_code=400, detail="Invalid food court code")
+        store.food_court_id = hall.id
+        store.approval = "pending"
     await store.insert()
 
     store_url = f"{frontend_url}/shop/{store.store_id}"

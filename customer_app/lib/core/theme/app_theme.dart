@@ -11,6 +11,7 @@ class AppColors {
   static const Color danger = Color(0xFFEF4444);
   static const Color mutedBg = Color(0xFFF8F9FA);
   static const Color white = Color(0xFFFFFFFF);
+  static const Color scaffold = Color(0xFFF9F1E5);
 }
 
 class AppTheme {

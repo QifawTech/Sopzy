@@ -10,6 +10,7 @@ const sameOrder = (a: Order, b: Order): boolean =>
 
 interface UseOrderQueueOptions {
   onNewOrder?: (order: Order) => void;
+  onUpdatedOrder?: (order: Order, prev: Order | null) => void;
 }
 
 interface OrderQueue {
@@ -27,9 +28,13 @@ export function useOrderQueue(options?: UseOrderQueueOptions): OrderQueue {
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const onNewOrderRef = useRef(options?.onNewOrder);
+  const onUpdatedOrderRef = useRef(options?.onUpdatedOrder);
+  const ordersRef = useRef<Order[]>([]);
+  ordersRef.current = orders;
 
   useEffect(() => {
     onNewOrderRef.current = options?.onNewOrder;
+    onUpdatedOrderRef.current = options?.onUpdatedOrder;
   });
 
   const applyOrder = useCallback((order: Order): void => {
@@ -66,13 +71,28 @@ export function useOrderQueue(options?: UseOrderQueueOptions): OrderQueue {
     const unsubscribe = onOrderEvent((event) => {
       if (event.event === "new_order") {
         onNewOrderRef.current?.(event.data);
+      } else if (onUpdatedOrderRef.current) {
+        const prev = ordersRef.current.find((o) => sameOrder(o, event.data)) ?? null;
+        onUpdatedOrderRef.current(event.data, prev);
       }
       applyOrder(event.data);
     });
 
+    // Safety net: same 5s refetch as Captain POS, so the board self-syncs
+    // even when the socket drops. Silent merge only — beeps stay socket-only.
+    const interval = setInterval(() => {
+      orderApi
+        .getToday(storeId)
+        .then((list) => {
+          if (active && Array.isArray(list)) list.forEach(applyOrder);
+        })
+        .catch(() => { /* next tick retries */ });
+    }, 5000);
+
     return () => {
       active = false;
       unsubscribe();
+      clearInterval(interval);
     };
   }, [storeId, applyOrder]);
 

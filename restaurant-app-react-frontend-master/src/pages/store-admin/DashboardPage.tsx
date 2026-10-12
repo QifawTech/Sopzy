@@ -10,7 +10,9 @@ import { PaymentMethodSplit } from "@/components/store-admin/dashboard/PaymentMe
 import { CashUpiSummaryCards } from "@/components/store-admin/dashboard/CashUpiSummaryCards";
 import { DailyTrendChart } from "@/components/store-admin/dashboard/DailyTrendChart";
 import { HourlyChart } from "@/components/store-admin/dashboard/HourlyChart";
-import { dashboardApi } from "@/lib/api";
+import { dashboardApi, walletApi } from "@/lib/api";
+import { isFoodStore } from "@/lib/storeType";
+import { Navigate } from "react-router-dom";
 import type { DashboardAnalytics } from "@/types";
 
 function formatHour(hour: number): string {
@@ -25,12 +27,22 @@ function formatLocalDate(date: Date): string {
 }
 
 export default function DashboardPage() {
+  try {
+    const raw = localStorage.getItem("store");
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object" && parsed.type === "food_court") {
+      return <Navigate to="/store-admin/hall" replace />;
+    }
+  } catch {
+    // fall through to normal dashboard
+  }
   const storeId = localStorage.getItem("store_id") || "";
   const todayStr = formatLocalDate(new Date());
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [quota, setQuota] = useState<{ month_delivery_issued: number; month_delivery_quota: number; month_meal_issued: number; month_meal_quota: number; meal_value_burn: number } | null>(null);
 
   const fetchAnalytics = useCallback(async (start: string, end: string): Promise<void> => {
     if (!storeId || !start || !end) return;
@@ -49,6 +61,11 @@ export default function DashboardPage() {
     fetchAnalytics(startDate, endDate);
   }, [startDate, endDate, fetchAnalytics]);
 
+  useEffect(() => {
+    if (!storeId) return;
+    walletApi.couponSummary(storeId).then(setQuota).catch(() => setQuota(null));
+  }, [storeId]);
+
   const handleRangeChange = (start: string, end: string): void => {
     setStartDate(start);
     setEndDate(end);
@@ -56,7 +73,7 @@ export default function DashboardPage() {
 
   const isMultiDay = startDate !== endDate;
 
-  const handleExport = (): void => {
+  const handleExport = async (): Promise<void> => {
     if (!analytics) return;
     const storeName = localStorage.getItem("store_name") || "Store";
     const wb = XLSX.utils.book_new();
@@ -125,6 +142,57 @@ export default function DashboardPage() {
       XLSX.utils.book_append_sheet(wb, hourlySheet, "Hourly Distribution");
     }
 
+    try {
+      const { orderApi } = await import("@/lib/api");
+      const orders = await orderApi.getByDateRange(storeId, startDate, endDate);
+      const currentUserId = localStorage.getItem("user_id");
+      const toRow = (o: (typeof orders)[number]): (string | number)[] => {
+        const dt = o.created_at ? new Date(o.created_at) : null;
+        const items = o.items
+          .map((i) => `${i.item_name} x${i.quantity}`)
+          .join(", ");
+        const type = o.restaurant_service?.method
+          ? o.restaurant_service.method === "dine_in"
+            ? "Dine-in"
+            : o.restaurant_service.method === "takeaway"
+              ? "Takeaway"
+              : "Delivery"
+          : o.order_type;
+        return [
+          o.order_id || o._id,
+          dt ? dt.toLocaleDateString("en-IN") : "",
+          dt ? dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "",
+          type,
+          items,
+          o.order_total,
+          o.payment_method || "",
+          o.status,
+          !o.taken_by || o.taken_by === currentUserId ? "Admin" : o.taken_by_name || "Staff",
+        ];
+      };
+      const cols = [{ wch: 22 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 50 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 14 }];
+      const posOrders = orders.filter((o) => o.order_type !== "app");
+      const appOrders = orders.filter((o) => o.order_type === "app");
+      if (posOrders.length > 0) {
+        const sheet = XLSX.utils.aoa_to_sheet([
+          ["Order ID", "Date", "Time", "Type", "Items", "Total", "Payment", "Status", "Taken By"],
+          ...posOrders.map(toRow),
+        ]);
+        sheet["!cols"] = cols;
+        XLSX.utils.book_append_sheet(wb, sheet, "POS Orders");
+      }
+      if (appOrders.length > 0) {
+        const sheet = XLSX.utils.aoa_to_sheet([
+          ["Order ID", "Date", "Time", "Type", "Items", "Total", "Payment", "Status", "Taken By"],
+          ...appOrders.map(toRow),
+        ]);
+        sheet["!cols"] = cols;
+        XLSX.utils.book_append_sheet(wb, sheet, "Sopzy Orders");
+      }
+    } catch {
+      // Orders sheets are bonus. Totals above still save.
+    }
+
     XLSX.writeFile(wb, `${storeName}-sales-report_${startDate}_${endDate}.xlsx`);
   };
 
@@ -146,6 +214,16 @@ export default function DashboardPage() {
         </div>
       </div>
       <StatsCards summary={analytics?.summary ?? null} isLoading={isLoading} />
+      {isFoodStore() && quota && (
+        <div className="bg-white rounded-xl border border-card-border p-5">
+          <p className="text-sm font-semibold text-heading">Coupon quota this month</p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm mt-3">
+            <div><p className="text-subtle">Free delivery</p><p className="font-semibold text-heading">{quota.month_delivery_issued}/{quota.month_delivery_quota}</p></div>
+            <div><p className="text-subtle">Meal tokens</p><p className="font-semibold text-heading">{quota.month_meal_issued}/{quota.month_meal_quota}</p></div>
+            <div><p className="text-subtle">Meal value burn</p><p className="font-semibold text-heading">Rs. {quota.meal_value_burn}</p></div>
+          </div>
+        </div>
+      )}
       {analytics && (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

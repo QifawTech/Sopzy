@@ -65,7 +65,7 @@ export function LocationPicker({ value, onChange }: LocationPickerProps) {
 
   return (
     <div className="space-y-2">
-      <div className="h-52 rounded-lg overflow-hidden border border-card-border dark:border-gray-700">
+      <div className="relative z-0 h-52 rounded-lg overflow-hidden border border-card-border dark:border-gray-700">
         <MapContainer center={pos ?? DEFAULT_CENTER} zoom={pos ? 16 : 5} style={{ height: "100%", width: "100%" }} attributionControl={false}>
           {/* prefix={false} drops the "Leaflet" branding; the OSM/CARTO credit stays (license-required). */}
           <AttributionControl prefix={false} />

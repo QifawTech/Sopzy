@@ -23,6 +23,10 @@ dependencies = [
     "phonepe_sdk",
     "setuptools<81",
     "bleach>=6.2",
+    "boto3>=1.35",
+    "google-auth>=2.30",
+    "httpx>=0.28",
+    "requests>=2.32",
 ]
 
 [project.optional-dependencies]

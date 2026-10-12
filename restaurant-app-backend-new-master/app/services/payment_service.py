@@ -258,6 +258,9 @@ async def check_payment_status(order_id: str) -> dict[str, str | None]:
             transaction_id = status_response.payment_details[0].transaction_id
         order.transaction_id = transaction_id
         await order.save()
+        from app.services.wallet_service import issue_for_order as _issue_card_status
+
+        await _issue_card_status(order)
         await _broadcast_order_event(order, "payment_updated")
     elif state == "FAILED":
         order.payment_status = "failed"
@@ -325,6 +328,9 @@ async def handle_webhook(authorization_header: str, callback_body: str) -> None:
         if payment_details:
             order.transaction_id = payment_details[0].transaction_id
         await order.save()
+        from app.services.wallet_service import issue_for_order as _issue_card_hook
+
+        await _issue_card_hook(order)
         await _broadcast_order_event(order, "payment_updated")
         logger.info("Order %s marked as paid via webhook", merchant_order_id)
     elif callback_type == "CHECKOUT_ORDER_FAILED":

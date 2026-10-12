@@ -170,6 +170,8 @@ async def create_customer_user(
         email=email,
         username=username,
         password_hash=get_password_hash(password),
+        name=name,
+        phone=phone,
         is_active=True,
         is_super_admin=False,
         is_store_admin=False,

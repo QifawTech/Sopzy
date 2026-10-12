@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { storeApi } from "@/lib/api";
+import { StorePinMap } from "@/components/super-admin/stores/StorePinMap";
 import type { Store, StoreType } from "@/types";
 
 interface EditStoreDialogProps {
@@ -17,7 +18,12 @@ export function EditStoreDialog({ isOpen, store, onClose, onSuccess }: EditStore
   const [phone, setPhone] = useState("");
   const [type, setType] = useState<StoreType>("restaurant");
   const [status, setStatus] = useState(true);
+  const [allowDelete, setAllowDelete] = useState(false);
+  const [showInApp, setShowInApp] = useState<boolean | null>(null);
+  const [mid, setMid] = useState("");
   const [address, setAddress] = useState("");
+  const [shopLat, setShopLat] = useState<number | null>(null);
+  const [shopLng, setShopLng] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -27,7 +33,12 @@ export function EditStoreDialog({ isOpen, store, onClose, onSuccess }: EditStore
       setPhone(store.phone);
       setType(store.type);
       setStatus(store.status);
+      setAllowDelete(!!store.allow_order_delete);
+      setShowInApp(store.show_in_app ?? null);
+      setMid(store.phonepe_mid ?? "");
       setAddress(store.address);
+      setShopLat(store.lat ?? null);
+      setShopLng(store.lng ?? null);
     }
   }, [store]);
 
@@ -37,7 +48,7 @@ export function EditStoreDialog({ isOpen, store, onClose, onSuccess }: EditStore
     e.preventDefault();
     setIsLoading(true);
     try {
-      await storeApi.update(store._id, { name, email, phone, type, status, address });
+      await storeApi.update(store._id, { name, email, phone, type, status, address, lat: shopLat, lng: shopLng, allow_order_delete: allowDelete, phonepe_mid: mid.trim() || null, show_in_app: showInApp });
       toast.success("Store updated successfully");
       onSuccess();
       onClose();
@@ -82,9 +93,25 @@ export function EditStoreDialog({ isOpen, store, onClose, onSuccess }: EditStore
             <input type="checkbox" id="store-status" checked={status} onChange={(e) => setStatus(e.target.checked)} className="w-4 h-4" />
             <label htmlFor="store-status" className="text-sm text-heading">Active</label>
           </div>
+          <div className="flex items-center gap-2">
+            <input type="checkbox" id="store-allow-delete" checked={allowDelete} onChange={(e) => setAllowDelete(e.target.checked)} className="w-4 h-4" />
+            <label htmlFor="store-allow-delete" className="text-sm text-heading">Allow order delete (store sees delete icon)</label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input type="checkbox" id="store-show-in-app" checked={showInApp ?? (type === "restaurant" || type === "cafe")} onChange={(e) => setShowInApp(e.target.checked)} className="w-4 h-4" />
+            <label htmlFor="store-show-in-app" className="text-sm text-heading">Show in customer app</label>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">PhonePe MID (sandbox: test MID)</label>
+            <input type="text" value={mid} onChange={(e) => setMid(e.target.value)} placeholder="TSPQIFAWUAT" className="w-full px-3 py-2.5 text-sm" />
+          </div>
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Address</label>
             <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} className="w-full px-3 py-2.5 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Shop location pin</label>
+            <StorePinMap lat={shopLat} lng={shopLng} onChange={(la, ln) => { setShopLat(la); setShopLng(ln); }} />
           </div>
           <button type="submit" disabled={isLoading} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-coral text-white font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors">
             {isLoading ? <Loader2 size={16} className="animate-spin" /> : null}

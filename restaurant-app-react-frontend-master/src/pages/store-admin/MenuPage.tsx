@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { MenuItemsTable } from "@/components/store-admin/menu/MenuItemsTable";
 import { AddItemDialog } from "@/components/store-admin/menu/AddItemDialog";
+import { AddComboDialog } from "@/components/store-admin/menu/AddComboDialog";
 import { EditItemDialog } from "@/components/store-admin/menu/EditItemDialog";
 import { Pagination } from "@/components/shared/Pagination";
 import { useAdminMenu, DEFAULT_PAGE_SIZE } from "@/lib/queries";
@@ -17,6 +18,9 @@ export default function MenuPage() {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [showAdd, setShowAdd] = useState(false);
+  const [showAddCombo, setShowAddCombo] = useState(false);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [comboItems, setComboItems] = useState<MenuItem[]>([]);
   const [editItem, setEditItem] = useState<MenuItem | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const queryClient = useQueryClient();
@@ -24,10 +28,30 @@ export default function MenuPage() {
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
+  const [storeType, setStoreType] = useState<string | null>(() => {
+    try {
+      const raw = localStorage.getItem("store");
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" ? parsed.type ?? null : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (storeType === "restaurant" || !storeId) return;
+    storeApi.getById(storeId).then((s) => {
+      if (s?.type) {
+        setStoreType(s.type);
+        try { localStorage.setItem("store", JSON.stringify(s)); } catch { /* ignore */ }
+      }
+    }).catch(() => { /* menu still works, restaurant extras stay hidden */ });
+  }, [storeId, storeType]);
+  const isRestaurant = storeType === "restaurant";
 
   useEffect(() => {
     if (storeId) {
       menuApi.getCategories(storeId, 1, 100).then((r) => setCategories(r.items)).catch(() => setCategories([]));
+      menuApi.getAdminMenu(storeId, 1, 100).then((r) => setComboItems(r.items)).catch(() => setComboItems([]));
     }
   }, [storeId]);
 
@@ -76,15 +100,22 @@ export default function MenuPage() {
             Import XLSX
             <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" disabled={isImporting} />
           </label>
+          <button onClick={() => setBulkMode((v) => !v)} className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg border transition-colors ${bulkMode ? "bg-heading text-white border-heading" : "border-card-border text-heading hover:bg-muted-bg"}`}>
+            <Plus size={16} /> Discount All
+          </button>
+          <button onClick={() => setShowAddCombo(true)} className="flex items-center gap-2 px-4 py-2.5 bg-heading text-white text-sm font-medium rounded-lg hover:opacity-90 transition-colors">
+            <Plus size={16} /> Add Combo
+          </button>
           <button onClick={() => setShowAdd(true)} className="flex items-center gap-2 px-4 py-2.5 bg-coral text-white text-sm font-medium rounded-lg hover:bg-coral-hover transition-colors">
             <Plus size={16} /> Add Item
           </button>
         </div>
       </div>
-      <MenuItemsTable items={items} categories={categories} onEdit={setEditItem} onRefresh={handleMutationSuccess} />
+      <MenuItemsTable items={items} categories={categories} onEdit={setEditItem} onRefresh={handleMutationSuccess} bulkMode={bulkMode} onBulkModeChange={setBulkMode} />
       <Pagination page={page} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
-      <AddItemDialog isOpen={showAdd} onClose={() => setShowAdd(false)} storeId={storeId} categories={categories} onSuccess={handleMutationSuccess} />
-      <EditItemDialog isOpen={!!editItem} item={editItem} onClose={() => setEditItem(null)} categories={categories} onSuccess={handleMutationSuccess} />
+      <AddItemDialog isOpen={showAdd} onClose={() => setShowAdd(false)} storeId={storeId} categories={categories} onSuccess={handleMutationSuccess} isRestaurant={isRestaurant} />
+      <AddComboDialog isOpen={showAddCombo} onClose={() => setShowAddCombo(false)} storeId={storeId} categories={categories} items={comboItems.length > 0 ? comboItems : items} onSuccess={handleMutationSuccess} />
+      <EditItemDialog isOpen={!!editItem} item={editItem} onClose={() => setEditItem(null)} categories={categories} onSuccess={handleMutationSuccess} isRestaurant={isRestaurant} />
     </div>
   );
 }

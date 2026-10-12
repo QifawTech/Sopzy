@@ -10,6 +10,7 @@ from app.models.schemas import (
     MenuItemCreate,
     MenuItemUpdate,
 )
+from app.utils.images import reject_inline_image
 
 
 async def _resolve_store_oid(store_id: str) -> PydanticObjectId:
@@ -106,6 +107,33 @@ async def get_items_by_category(
 async def create_menu_item(store_id: str, item_data: MenuItemCreate) -> MenuItem:
     store_oid = PydanticObjectId(store_id)
     now = datetime.now(UTC)
+    reject_inline_image(item_data.image)
+    combo_ids = list(item_data.combo_items or [])
+    if item_data.is_combo:
+        if len(combo_ids) < 2:
+            raise HTTPException(
+                status_code=400, detail="Combo needs at least 2 items",
+            )
+        for cid in combo_ids:
+            try:
+                ref = await MenuItem.get(PydanticObjectId(cid))
+            except Exception:
+                ref = None
+            if ref is None or ref.store != store_oid:
+                raise HTTPException(
+                    status_code=400, detail="Combo item not in this store",
+                )
+    pct = float(item_data.discount_percent or 0.0)
+    if pct < 0 or pct > 90:
+        raise HTTPException(
+            status_code=400, detail="Discount must be 0-90%",
+        )
+    if item_data.offer_type == "bogo" and (
+        item_data.bogo_buy_x < 1 or item_data.bogo_get_y < 1
+    ):
+        raise HTTPException(
+            status_code=400, detail="BOGO needs buy X and get Y",
+        )
     item = MenuItem(
         name=item_data.name,
         price=item_data.price,
@@ -114,6 +142,15 @@ async def create_menu_item(store_id: str, item_data: MenuItemCreate) -> MenuItem
         status=item_data.status,
         store=store_oid,
         image=item_data.image,
+        variants=item_data.variants,
+        add_ons=item_data.add_ons,
+        is_combo=item_data.is_combo,
+        combo_items=combo_ids,
+        free_delivery=bool(item_data.free_delivery),
+        discount_percent=round(pct, 2),
+        offer_type=item_data.offer_type,
+        bogo_buy_x=item_data.bogo_buy_x,
+        bogo_get_y=item_data.bogo_get_y,
         created_at=now,
         updated_at=now,
     )
@@ -143,6 +180,33 @@ async def patch_menu_item(item_id: str, updates: MenuItemUpdate) -> MenuItem:
     update_data = updates.model_dump(exclude_unset=True, exclude_none=True)
     if not update_data:
         raise HTTPException(status_code=400, detail="No valid fields to update")
+
+    if "image" in update_data:
+        reject_inline_image(update_data["image"])
+
+    new_is_combo = update_data.get("is_combo", existing_item.is_combo)
+    new_combo = update_data.get("combo_items", existing_item.combo_items or [])
+    if new_is_combo:
+        if len(new_combo or []) < 2:
+            raise HTTPException(
+                status_code=400, detail="Combo needs at least 2 items",
+            )
+        for cid in new_combo:
+            try:
+                ref = await MenuItem.get(PydanticObjectId(cid))
+            except Exception:
+                ref = None
+            if ref is None or ref.store != existing_item.store:
+                raise HTTPException(
+                    status_code=400, detail="Combo item not in this store",
+                )
+    new_offer = update_data.get("offer_type", existing_item.offer_type)
+    new_bx = update_data.get("bogo_buy_x", existing_item.bogo_buy_x)
+    new_gy = update_data.get("bogo_get_y", existing_item.bogo_get_y)
+    if new_offer == "bogo" and (new_bx < 1 or new_gy < 1):
+        raise HTTPException(
+            status_code=400, detail="BOGO needs buy X and get Y",
+        )
 
     for key, value in update_data.items():
         setattr(existing_item, key, value)

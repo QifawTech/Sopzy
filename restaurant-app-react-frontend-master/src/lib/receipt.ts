@@ -1,5 +1,5 @@
 import { getCharsPerLine, getPrinterWidth } from "./printer";
-import type { OrderItem, TheatreService } from "@/types";
+import type { OrderItem, OrderRefundLine, TheatreService } from "@/types";
 
 export interface ReceiptData {
   storeName: string;
@@ -18,6 +18,14 @@ export interface ReceiptData {
   cashAmount?: number | null;
   upiAmount?: number | null;
   isSplitPayment?: boolean;
+  refundedAmount?: number;
+  refundItems?: OrderRefundLine[];
+  refundReason?: string;
+  discountAmount?: number;
+  freeDelivery?: boolean;
+  walletAmount?: number;
+  couponAmount?: number;
+  couponCode?: string;
 }
 
 // --- ESC/POS receipt (for Web Serial) ---
@@ -43,6 +51,38 @@ function padLeft(text: string, length: number): string {
 
 function fmt(amount: number): string {
   return amount.toFixed(2);
+}
+
+// "Full + Extra Cheese" — null when the line has no customization.
+function itemDetail(item: OrderItem): string | null {
+  const parts: string[] = [];
+  if (item.variant) parts.push(item.variant);
+  const addonNames = (item.addons ?? []).map((a) => a.name).join(", ");
+  if (addonNames) parts.push(addonNames);
+  return parts.length > 0 ? parts.join(" + ") : null;
+}
+
+// Bill display only: fold identical lines (same item + variant + add-ons
+// + unit price) into one line with summed qty/total. Unit price in the key
+// keeps BOGO free lines (Rs. 0) apart from paid lines.
+function mergeLines(items: OrderItem[]): OrderItem[] {
+  const map = new Map<string, OrderItem>();
+  for (const item of items) {
+    const key = [
+      item.item_id,
+      item.variant ?? "",
+      (item.addons ?? []).map((a) => a.name).sort().join("+"),
+      item.item_price,
+    ].join("|");
+    const existing = map.get(key);
+    if (existing) {
+      existing.quantity += item.quantity;
+      existing.row_total = Math.round((existing.row_total + item.row_total) * 100) / 100;
+    } else {
+      map.set(key, { ...item, addons: item.addons ? [...item.addons] : item.addons });
+    }
+  }
+  return [...map.values()];
 }
 
 function formatLine(left: string, right: string, width: number): string {
@@ -98,23 +138,33 @@ export function buildEscPosReceipt(data: ReceiptData): Uint8Array {
   add(cmd(ESC, 0x45, 0));
   addLine(divider);
 
-  for (const item of data.items) {
+  for (const item of mergeLines(data.items)) {
     const qty = String(item.quantity);
-    const amount = fmt(item.row_total);
+    const isFree = item.row_total === 0 && item.quantity > 0;
+    const amount = isFree ? "FREE" : fmt(item.row_total);
     const nameMax = width - qty.length - amount.length - 2;
     const name = item.item_name.length > nameMax ? item.item_name.slice(0, nameMax - 1) + "." : item.item_name;
     addLine(padRight(name, nameMax) + " " + padRight(qty, qty.length) + " " + padLeft(amount, amount.length));
+    const detail = itemDetail(item);
+    if (detail) addLine("  " + (detail.length > width - 2 ? detail.slice(0, width - 3) + "." : detail));
   }
 
   addLine(divider);
 
   const escGstAmount = data.gstAmount ?? 0;
   const escDeliveryFee = data.deliveryFee ?? 0;
+  const escDiscount = data.discountAmount ?? 0;
+  const escWallet = data.walletAmount ?? 0;
+  const escCoupon = data.couponAmount ?? 0;
   const escGstAdds = escGstAmount > 0 && !data.gstInclusive;
-  if (escGstAdds || escDeliveryFee > 0) {
+  if (escGstAdds || escDeliveryFee > 0 || escDiscount > 0 || escWallet > 0 || escCoupon > 0 || data.freeDelivery) {
     addLine(formatLine("Subtotal:", "Rs." + fmt(data.subtotal ?? data.total), width));
     if (escGstAdds) addLine(formatLine(`GST (${data.gstPercent ?? 0}%):`, "Rs." + fmt(escGstAmount), width));
     if (escDeliveryFee > 0) addLine(formatLine("Delivery Fee:", "Rs." + fmt(escDeliveryFee), width));
+    if (data.freeDelivery && escDeliveryFee > 0) addLine(formatLine("Delivery FREE:", "Rs." + fmt(escDeliveryFee), width));
+    if (escDiscount > 0) addLine(formatLine("Discount:", "-Rs." + fmt(escDiscount), width));
+    if (escWallet > 0) addLine(formatLine("Wallet:", "-Rs." + fmt(escWallet), width));
+    if (escCoupon > 0) addLine(formatLine(`Coupon${data.couponCode ? ` ${data.couponCode}` : ""}:`, "-Rs." + fmt(escCoupon), width));
   }
 
   add(cmd(ESC, 0x45, 1));
@@ -125,6 +175,21 @@ export function buildEscPosReceipt(data: ReceiptData): Uint8Array {
 
   if (escGstAmount > 0 && data.gstInclusive) {
     addLine(formatLine(`Incl. GST (${data.gstPercent ?? 0}%):`, "Rs." + fmt(escGstAmount), width));
+  }
+
+  const refunded = data.refundedAmount ?? 0;
+  if (refunded > 0) {
+    addLine(divider);
+    addLine("*** REFUND ***");
+    for (const r of data.refundItems ?? []) {
+      const name = r.variant ? `${r.item_name} (${r.variant})` : r.item_name;
+      addLine(`${r.quantity} x ${name}`);
+      addLine(`Rs. ${fmt(r.amount)} returned`);
+    }
+    add(cmd(ESC, 0x45, 1));
+    addLine(formatLine("Refunded:", "Rs." + fmt(refunded), width));
+    add(cmd(ESC, 0x45, 0));
+    if (data.refundReason) addLine(`Reason: ${data.refundReason}`);
   }
 
   addLine(divider);
@@ -154,25 +219,36 @@ export function buildEscPosReceipt(data: ReceiptData): Uint8Array {
 export function buildHtmlReceipt(data: ReceiptData): string {
   const width = getPrinterWidth() === "80mm" ? "72mm" : "48mm";
 
-  const itemRows = data.items
-    .map(
-      (item) => `
+  const itemRows = mergeLines(data.items)
+    .map((item) => {
+      const detail = itemDetail(item);
+      const isFree = item.row_total === 0 && item.quantity > 0;
+      return `
       <tr>
         <td style="text-align:left;">${item.item_name}</td>
         <td style="text-align:center;">${item.quantity}</td>
-        <td style="text-align:right;">${fmt(item.row_total)}</td>
-      </tr>`
-    )
+        <td style="text-align:right;">${isFree ? "FREE" : fmt(item.row_total)}</td>
+      </tr>` + (detail
+        ? `<tr><td colspan="3" style="text-align:left;font-size:10px;color:#555;">${detail}</td></tr>`
+        : "");
+    })
     .join("");
 
   const gstAmount = data.gstAmount ?? 0;
   const deliveryFee = data.deliveryFee ?? 0;
+  const discountAmount = data.discountAmount ?? 0;
+  const walletAmount = data.walletAmount ?? 0;
+  const couponAmount = data.couponAmount ?? 0;
   const gstAdds = gstAmount > 0 && !data.gstInclusive;
   const breakdownRows =
-    gstAdds || deliveryFee > 0
+    gstAdds || deliveryFee > 0 || discountAmount > 0 || walletAmount > 0 || couponAmount > 0 || data.freeDelivery
       ? `<div class="info-row"><span>Subtotal:</span><span>Rs.${fmt(data.subtotal ?? data.total)}</span></div>` +
         (gstAdds ? `<div class="info-row"><span>GST (${data.gstPercent ?? 0}%):</span><span>Rs.${fmt(gstAmount)}</span></div>` : "") +
-        (deliveryFee > 0 ? `<div class="info-row"><span>Delivery Fee:</span><span>Rs.${fmt(deliveryFee)}</span></div>` : "")
+        (deliveryFee > 0 ? `<div class="info-row"><span>Delivery Fee:</span><span>Rs.${fmt(deliveryFee)}</span></div>` : "") +
+        (data.freeDelivery && deliveryFee > 0 ? `<div class="info-row"><span>Delivery FREE:</span><span>Rs.${fmt(deliveryFee)}</span></div>` : "") +
+        (discountAmount > 0 ? `<div class="info-row"><span>Discount:</span><span>-Rs.${fmt(discountAmount)}</span></div>` : "") +
+        (walletAmount > 0 ? `<div class="info-row"><span>Wallet:</span><span>-Rs.${fmt(walletAmount)}</span></div>` : "") +
+        (couponAmount > 0 ? `<div class="info-row"><span>Coupon${data.couponCode ? ` (${data.couponCode})` : ""}:</span><span>-Rs.${fmt(couponAmount)}</span></div>` : "")
       : "";
   const inclGstRow =
     gstAmount > 0 && data.gstInclusive
@@ -216,6 +292,7 @@ export function buildHtmlReceipt(data: ReceiptData): string {
   table {
     width: 100%;
     border-collapse: collapse;
+    table-layout: fixed;
   }
   th {
     font-weight: bold;
@@ -223,9 +300,9 @@ export function buildHtmlReceipt(data: ReceiptData): string {
     padding: 3px 0;
     font-size: 11px;
   }
-  th:first-child, td:first-child { text-align: left; }
-  th:nth-child(2), td:nth-child(2) { text-align: center; }
-  th:last-child, td:last-child { text-align: right; }
+  th:first-child, td:first-child { text-align: left; width: 55%; word-break: break-word; overflow-wrap: anywhere; }
+  th:nth-child(2), td:nth-child(2) { text-align: center; width: 15%; }
+  th:last-child, td:last-child { text-align: right; width: 30%; }
   td { padding: 2px 0; }
   .total-row {
     display: flex;
@@ -290,6 +367,11 @@ export function buildHtmlReceipt(data: ReceiptData): string {
   ${breakdownRows}
   <div class="total-row"><span>TOTAL:</span><span>Rs.${fmt(data.total)}</span></div>
   ${inclGstRow}
+  ${(data.refundedAmount ?? 0) > 0 ? `<div class="divider"></div>
+  <div class="info-row"><span>*** REFUND ***</span><span></span></div>` +
+    (data.refundItems ?? []).map((r) => `<div class="info-row"><span>${r.quantity} x ${r.variant ? `${r.item_name} (${r.variant})` : r.item_name}</span><span>Rs.${fmt(r.amount)}</span></div>`).join("") +
+    `<div class="total-row"><span>Refunded:</span><span>Rs.${fmt(data.refundedAmount ?? 0)}</span></div>` +
+    (data.refundReason ? `<div class="info-row"><span>Reason:</span><span>${data.refundReason}</span></div>` : "") : ""}
   <div class="divider"></div>
 
   <div class="footer">

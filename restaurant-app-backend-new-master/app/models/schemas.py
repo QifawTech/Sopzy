@@ -4,7 +4,13 @@ from typing import Generic, Literal, TypeVar
 from beanie import PydanticObjectId
 from pydantic import BaseModel, EmailStr, Field
 
-from app.models.database import OrderStatus, RestaurantService, TheatreService
+from app.models.database import (
+    MenuItemAddOn,
+    MenuItemVariant,
+    OrderStatus,
+    RestaurantService,
+    TheatreService,
+)
 
 T = TypeVar("T")
 
@@ -34,6 +40,8 @@ class UserResponse(BaseModel):
     id: str
     email: str
     username: str
+    name: str | None = None
+    phone: str | None = None
     is_active: bool
     is_verified: bool
     is_store_admin: bool
@@ -42,6 +50,33 @@ class UserResponse(BaseModel):
     store: str | None = None
     profile_image: str | None = None
     created_at: datetime | None = None
+
+
+class CustomerProfileUpdate(BaseModel):
+    name: str | None = Field(None, min_length=2, max_length=100)
+    phone: str | None = Field(None, min_length=10, max_length=15)
+    profile_image: str | None = None
+
+
+class CustomerAddressCreate(BaseModel):
+    label: Literal["home", "work", "other"] = "home"
+    flat: str | None = Field(None, max_length=100)
+    address: str = Field(..., min_length=5, max_length=300)
+    landmark: str | None = Field(None, max_length=100)
+    phone: str | None = Field(None, min_length=10, max_length=15)
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+
+
+class CustomerAddressResponse(BaseModel):
+    id: str
+    label: str
+    flat: str | None = None
+    address: str
+    landmark: str | None = None
+    phone: str | None = None
+    lat: float
+    lng: float
 
 
 class StaffCreate(BaseModel):
@@ -105,6 +140,7 @@ class DeliveryPartnerResponse(BaseModel):
     driving_license_image: str | None = None
     is_active: bool
     is_approved: bool
+    is_available: bool = False
     rejection_reason: str | None = None
     created_at: datetime | None = None
 
@@ -113,6 +149,24 @@ class DeliveryPartnerUpdate(BaseModel):
     is_active: bool
     is_approved: bool
     rejection_reason: str | None = None
+
+
+class DeliveryPartnerSelfUpdate(BaseModel):
+    name: str | None = Field(None, min_length=2, max_length=100)
+    phone: str | None = Field(None, min_length=10, max_length=15)
+    vehicle_type: Literal["bike", "scooty"] | None = None
+    vehicle_name: str | None = Field(None, max_length=100)
+    profile_image: str | None = None
+
+
+class DeliveryPaySettings(BaseModel):
+    base_pay: float = Field(20.0, ge=0, le=1000)
+    per_km_rate: float = Field(8.0, ge=0, le=500)
+    free_km: float = Field(2.0, ge=0, le=50)
+    commission_percent: float = Field(10.0, ge=0, le=90)
+    cust_base: float = Field(25.0, ge=0, le=1000)
+    cust_per_km: float = Field(7.0, ge=0, le=500)
+    cust_free_km: float = Field(2.0, ge=0, le=50)
 
 
 class TokenResponse(BaseModel):
@@ -157,9 +211,12 @@ class StoreCreate(BaseModel):
     admin_username: str
     admin_password: str
     status: bool = True
+    lat: float | None = Field(None, ge=-90, le=90)
+    lng: float | None = Field(None, ge=-180, le=180)
     subscription: StoreSubscriptionCreate = Field(
         default_factory=StoreSubscriptionCreate
     )
+    court_code: str | None = None
 
 
 class StoreUpdate(BaseModel):
@@ -175,11 +232,21 @@ class StoreUpdate(BaseModel):
     status: bool | None = None
     store_url: str | None = None
     qr_code: str | None = None
+    lat: float | None = Field(None, ge=-90, le=90)
+    lng: float | None = Field(None, ge=-180, le=180)
     delivery_fee_enabled: bool | None = None
     delivery_fee: float | None = Field(None, ge=0)
     gst_enabled: bool | None = None
     gst_percent: float | None = Field(None, ge=0, le=100)
     gst_inclusive: bool | None = None
+    allow_captain_print: bool | None = None
+    ask_before_print: bool | None = None
+    allow_order_delete: bool | None = None
+    revenue_percent: float | None = None
+    approval: str | None = None
+    phonepe_mid: str | None = None
+    auto_qr: bool | None = None
+    show_in_app: bool | None = None
 
 
 class LocalFileImport(BaseModel):
@@ -196,6 +263,15 @@ class MenuItemCreate(BaseModel):
     description: str | None = None
     status: bool = True
     image: str | None = None
+    variants: list[MenuItemVariant] = []
+    add_ons: list[MenuItemAddOn] = []
+    is_combo: bool = False
+    combo_items: list[str] = Field(default_factory=list)
+    free_delivery: bool = False
+    discount_percent: float = Field(0.0, ge=0, le=90)
+    offer_type: str = Field("none", pattern=r"^(none|percent|bogo)$")
+    bogo_buy_x: int = Field(0, ge=0, le=10)
+    bogo_get_y: int = Field(0, ge=0, le=10)
 
 
 class MenuItemUpdate(BaseModel):
@@ -206,6 +282,15 @@ class MenuItemUpdate(BaseModel):
     available: bool | None = None
     status: bool | None = None
     image: str | None = None
+    variants: list[MenuItemVariant] | None = None
+    add_ons: list[MenuItemAddOn] | None = None
+    is_combo: bool | None = None
+    combo_items: list[str] | None = None
+    free_delivery: bool | None = None
+    discount_percent: float | None = Field(None, ge=0, le=90)
+    offer_type: str | None = Field(None, pattern=r"^(none|percent|bogo)$")
+    bogo_buy_x: int | None = Field(None, ge=0, le=10)
+    bogo_get_y: int | None = Field(None, ge=0, le=10)
 
 
 class MenuCategoryCreate(BaseModel):
@@ -317,6 +402,7 @@ class OrderStatusUpdate(BaseModel):
     status: OrderStatus | None = None
     payment_status: str | None = None
     transaction_id: str | None = None
+    prep_minutes: int | None = Field(None, ge=5, le=90)
 
 
 # --- Cafe / Captain Schemas ---
@@ -336,6 +422,10 @@ class CafeCollectPaymentRequest(BaseModel):
     cash_amount: float | None = None
     upi_amount: float | None = None
     is_split_payment: bool = False
+    discount_amount: float = 0.0
+    free_delivery_by_store: bool = False
+    coupon_code: str | None = None
+    delivery_coupon_code: str | None = None
 
 
 class CafeCollectPaymentResponse(BaseModel):
@@ -471,6 +561,67 @@ class OrderItemPayload(BaseModel):
     item_price: float
     quantity: int
     row_total: float
+    variant: str | None = None
+    addons: list[MenuItemAddOn] = []
+    added_batch: int = 1
+
+
+class RestaurantAddItemsRequest(BaseModel):
+    items: list[OrderItemPayload]
+
+
+class RefundLineRequest(BaseModel):
+    item_id: str
+    variant: str | None = None
+    quantity: int = Field(..., ge=1)
+
+
+class OrderRefundRequest(BaseModel):
+    lines: list[RefundLineRequest] = Field(..., min_length=1)
+    reason: str = Field(..., min_length=3, max_length=200)
+
+
+class OrderRefundLinePayload(BaseModel):
+    item_id: str
+    item_name: str
+    variant: str | None = None
+    quantity: int
+    amount: float
+
+
+class RestaurantCollectPaymentRequest(BaseModel):
+    amount_collected: float
+    cash_amount: float | None = None
+    upi_amount: float | None = None
+    is_split_payment: bool = False
+    payment_method: Literal["cash", "upi"] = "cash"
+    discount_amount: float = 0.0
+    free_delivery_by_store: bool = False
+    coupon_code: str | None = None
+    delivery_coupon_code: str | None = None
+
+
+# --- App delivery flow (customer app + delivery app, pilot) ---
+
+
+class AssignDeliveryRequest(BaseModel):
+    partner_id: str
+
+
+class HandoverResponse(BaseModel):
+    order_id: str
+    otp: str
+    status: str
+
+
+class CompleteDeliveryRequest(BaseModel):
+    otp: str
+
+
+class PartnerLocationUpdate(BaseModel):
+    lat: float
+    lng: float
+    is_available: bool | None = None
 
 
 class OrderPayload(BaseModel):
@@ -484,6 +635,13 @@ class OrderPayload(BaseModel):
     gst_percent: float = 0.0
     gst_amount: float = 0.0
     gst_inclusive: bool = False
+    discount_amount: float = 0.0
+    free_delivery_by_store: bool = False
+    wallet_amount: float = 0.0
+    coupon_code: str | None = None
+    coupon_amount: float = 0.0
+    delivery_coupon_code: str | None = None
+    delivery_coupon_amount: float = 0.0
     order_total: float
     payment_method: str
     status: str
@@ -498,11 +656,22 @@ class OrderPayload(BaseModel):
     transaction_id: str | None = None
     created_at: datetime | None = None
     held_at: datetime | None = None
+    printed_at: datetime | None = None
+    rider_lat: float | None = None
+    rider_lng: float | None = None
+    rider_payout: float | None = None
+    sopzy_commission: float | None = None
+    prep_minutes: int | None = None
+    ready_by: datetime | None = None
+    delivery_accepted: bool = False
     dynamic_qr_string: str | None = None
     dynamic_qr_generated_at: datetime | None = None
     amount_collected: float | None = None
     balance_returned: float | None = None
     collected_at: datetime | None = None
+    refund_items: list[OrderRefundLinePayload] = []
+    refunded_amount: float = 0.0
+    refund_reason: str | None = None
 
 
 class WebSocketEvent(BaseModel):
@@ -613,6 +782,56 @@ class StorePagePublicResponse(BaseModel):
     slug: str
     content: str
     updated_at: datetime | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+# --- Banner Schemas ---
+
+
+class BannerCreate(BaseModel):
+    scope: str = Field("store", pattern=r"^(global|store)$")
+    store: str | None = None
+    title: str = Field(..., min_length=1, max_length=120)
+    subtitle: str | None = Field(None, max_length=200)
+    image: str | None = None
+    menu_item: str | None = None
+    active: bool = True
+
+
+class BannerUpdate(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=120)
+    subtitle: str | None = Field(None, max_length=200)
+    image: str | None = None
+    menu_item: str | None = None
+    active: bool | None = None
+
+
+class BannerAdminResponse(BaseModel):
+    id: str = Field(..., alias="_id", serialization_alias="_id")
+    scope: str
+    store: str | None = None
+    title: str
+    subtitle: str | None = None
+    image: str | None = None
+    menu_item: str | None = None
+    active: bool
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+class BannerPublicResponse(BaseModel):
+    id: str = Field(..., alias="_id", serialization_alias="_id")
+    scope: str
+    title: str
+    subtitle: str | None = None
+    image: str | None = None
+    store: str | None = None
+    store_name: str | None = None
+    store_logo: str | None = None
+    menu_item: str | None = None
 
     model_config = {"populate_by_name": True}
 
