@@ -11,24 +11,40 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.api.v1 import (
     auth,
+    banners,
     cafe,
     customer,
     customer_auth,
     dashboard,
+    delivery,
+    foodcourt,
+    global_categories,
     menu,
     orders,
     payments,
     plans,
     quotes,
+    shop_guest,
     staff,
     store,
     store_pages,
     theatre_screens,
+    tsp,
+    uploads,
+    wallet,
     ws,
 )
 from app.core.config import get_settings
 from app.models.database import (
+    Banner,
+    Coupon,
+    CustomerAddress,
+    GlobalCategory,
+    HallBill,
+    ScratchCard,
+    WalletTxn,
     DeliveryPartner,
+    PlatformSettings,
     MenuCategory,
     MenuItem,
     Order,
@@ -38,6 +54,7 @@ from app.models.database import (
     StoreSubscription,
     SubscriptionPlan,
     TheatreScreen,
+    TspPayment,
     User,
 )
 from app.models.database import Store as StoreModel
@@ -45,6 +62,9 @@ from app.models.database import Store as StoreModel
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    import asyncio
+    import logging
+
     settings = get_settings()
     client: motor.motor_asyncio.AsyncIOMotorClient = (  # type: ignore[type-arg]
         motor.motor_asyncio.AsyncIOMotorClient(
@@ -65,11 +85,38 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             PaymentConfig,
             StoreSubscription,
             StorePage,
+            Banner,
+            GlobalCategory,
+            HallBill,
             TheatreScreen,
+            TspPayment,
             DeliveryPartner,
+            CustomerAddress,
+            ScratchCard,
+            WalletTxn,
+            Coupon,
+            PlatformSettings,
         ],
     )
-    yield
+
+    # Background loop: rider requests unanswered in 60s go to next rider.
+    async def _sweep_rider_requests() -> None:
+        from app.services.order_service import sweep_stale_rider_requests
+
+        while True:
+            try:
+                await asyncio.sleep(20)
+                await sweep_stale_rider_requests()
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                logging.getLogger(__name__).exception("Rider sweep failed")
+
+    sweep_task = asyncio.create_task(_sweep_rider_requests())
+    try:
+        yield
+    finally:
+        sweep_task.cancel()
 
 
 app = FastAPI(
@@ -101,18 +148,26 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_handler)  # type: ignore
 app.add_middleware(SlowAPIMiddleware)
 
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
+app.include_router(banners.router, prefix="/api/v1", tags=["banners"])
 app.include_router(customer_auth.router, prefix="/api/v1", tags=["customer-delivery"])
+app.include_router(delivery.router, prefix="/api/v1", tags=["delivery"])
+app.include_router(foodcourt.router, prefix="/api/v1", tags=["food-court"])
+app.include_router(global_categories.router, prefix="/api/v1", tags=["global-categories"])
 app.include_router(customer.router, prefix="/api/v1", tags=["customer-search"])
 app.include_router(staff.router, prefix="/api/v1", tags=["staff"])
 app.include_router(store.router, prefix="/api/v1", tags=["store"])
 app.include_router(menu.router, prefix="/api/v1", tags=["menu"])
 app.include_router(orders.router, prefix="/api/v1", tags=["orders"])
 app.include_router(quotes.router, prefix="/api/v1", tags=["quotes"])
+app.include_router(shop_guest.router, prefix="/api/v1", tags=["shop-guest"])
 app.include_router(payments.router, prefix="/api/v1", tags=["payments"])
 app.include_router(dashboard.router, prefix="/api/v1", tags=["dashboard"])
 app.include_router(plans.router, prefix="/api/v1", tags=["plans"])
 app.include_router(store_pages.router, prefix="/api/v1", tags=["store-pages"])
+app.include_router(tsp.router, prefix="/api/v1", tags=["tsp"])
 app.include_router(theatre_screens.router, prefix="/api/v1", tags=["theatre-screens"])
+app.include_router(uploads.router, prefix="/api/v1", tags=["uploads"])
+app.include_router(wallet.router, prefix="/api/v1", tags=["wallet"])
 app.include_router(cafe.router, prefix="/api/v1/cafe", tags=["cafe"])
 app.include_router(ws.router)
 

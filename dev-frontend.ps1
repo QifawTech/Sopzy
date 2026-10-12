@@ -7,11 +7,31 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $frontendDir = Join-Path $scriptDir "restaurant-app-react-frontend-master"
 
 Write-Host "==> Switching to local dev env..." -ForegroundColor Cyan
+# LAN IP so phones on the same Wi-Fi reach the API too.
+# Laptop keeps working (it can open the LAN address as well).
+$lanIp = ""
+try {
+    $ips = foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($ni.OperationalStatus -ne "Up") { continue }
+        foreach ($ua in $ni.GetIPProperties().UnicastAddresses) {
+            if ($ua.Address.AddressFamily.ToString() -eq "InterNetwork") { $ua.Address.IPAddressToString }
+        }
+    }
+    $ips = @($ips | Where-Object { $_ -ne "127.0.0.1" } | Select-Object -Unique)
+    $lanIp = ($ips | Where-Object { $_ -like "192.168.*" } | Select-Object -First 1)
+    if (-not $lanIp) { $lanIp = ($ips | Select-Object -First 1) }
+} catch { $lanIp = "" }
+if (-not $lanIp) { $lanIp = "localhost" }
+Write-Host "==> LAN address: ${lanIp}:5173 (phones use this)" -ForegroundColor Green
 @"
-VITE_API_BASE_URL=http://localhost:8000/api/v1
-VITE_WS_BASE_URL=ws://localhost:8000
-VITE_ROOT_DOMAIN=localhost:5173
-VITE_APP_DOMAIN=localhost:5173
+VITE_API_BASE_URL=http://${lanIp}:8000/api/v1
+VITE_WS_BASE_URL=ws://${lanIp}:8000
+VITE_ROOT_DOMAIN=${lanIp}:5173
+VITE_APP_DOMAIN=${lanIp}:5173
+VITE_FIREBASE_API_KEY=AIzaSyBiZqy1AxiVqkkCcD-r5f1M178kC7lmNzc
+VITE_FIREBASE_AUTH_DOMAIN=sopzy-9abe4.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=sopzy-9abe4
+VITE_FIREBASE_APP_ID=1:5992653612:web:522cdd234d3a5b86064289
 "@ | Set-Content (Join-Path $frontendDir ".env") -NoNewline
 
 Write-Host "==> Checking tools..." -ForegroundColor Cyan
@@ -24,4 +44,4 @@ if (-not (Test-Path "node_modules")) {
     npm install
     if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
 }
-npm run dev
+npm run dev -- --host 0.0.0.0

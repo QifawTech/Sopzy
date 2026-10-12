@@ -36,12 +36,15 @@ def _user_to_response(user: User) -> UserResponse:
         id=str(user.id),
         email=user.email,
         username=user.username,
+        name=user.name,
+        phone=user.phone,
         is_active=user.is_active,
         is_verified=user.is_verified,
         is_store_admin=user.is_store_admin,
         is_super_admin=user.is_super_admin,
         role=resolve_role(user.role, user.is_super_admin, user.is_store_admin),
         store=str(user.store) if user.store else None,
+        profile_image=user.profile_image,
         created_at=user.created_at,
     )
 
@@ -130,6 +133,21 @@ async def login(
 
     user = auth_result.user
     assert user is not None
+
+    # Food court counter waiting for approval stays frozen.
+    if user.store:
+        from app.models.database import Store as _Store
+
+        shop = await _Store.get(user.store)
+        if (
+            shop is not None
+            and shop.food_court_id is not None
+            and shop.approval == "pending"
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Waiting for food court approval",
+            )
 
     access_token = create_access_token(
         subject=str(user.id),

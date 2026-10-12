@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>API_KEY</key>
+	<string>AIzaSyBfrKeP94Ec3W-LD9wdll8zelclNiMaK2o</string>
+	<key>GCM_SENDER_ID</key>
+	<string>5992653612</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>in.sopzy.sopzyCustomer</string>
+	<key>PROJECT_ID</key>
+	<string>sopzy-9abe4</string>
+	<key>STORAGE_BUCKET</key>
+	<string>sopzy-9abe4.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:5992653612:ios:75f4475937017dbf064289</string>
+</dict>
+</plist>

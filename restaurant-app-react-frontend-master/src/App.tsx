@@ -21,6 +21,14 @@ const landingRoutes: RouteObject[] = [
     lazy: () => import("@/pages/ShopPage").then((m) => ({ Component: m.default })),
   },
   {
+    path: "/hall/:hall_id",
+    lazy: () => import("@/pages/HallOrderPage").then((m) => ({ Component: m.default })),
+  },
+  {
+    path: "/tsp-return",
+    lazy: () => import("@/pages/TspReturnPage").then((m) => ({ Component: m.default })),
+  },
+  {
     path: "/shop/:store_id/page/:slug",
     lazy: () => import("@/pages/StorePagePage").then((m) => ({ Component: m.default })),
   },
@@ -115,8 +123,52 @@ const appRoutes: RouteObject[] = [
         lazy: () => import("@/pages/store-admin/OrdersPage").then((m) => ({ Component: m.default })),
       },
       {
+        path: "/store-admin/sopzy-orders",
+        lazy: () => import("@/pages/store-admin/SopzyOrdersPage").then((m) => ({ Component: m.default })),
+      },
+      {
         path: "/store-admin/orders/:id",
         lazy: () => import("@/pages/store-admin/OrderDetailPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/hall",
+        lazy: () => import("@/pages/store-admin/foodcourt/HallDashboardPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/hall/desk",
+        lazy: () => import("@/pages/store-admin/foodcourt/BillDeskPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/hall/tokens",
+        lazy: () => import("@/pages/store-admin/foodcourt/TokensPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/hall/counters",
+        lazy: () => import("@/pages/store-admin/foodcourt/CountersPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/hall/counter/:id",
+        lazy: () => import("@/pages/store-admin/foodcourt/CounterMenuPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/hall/orders/:id",
+        lazy: () => import("@/pages/store-admin/foodcourt/HallBillDetailPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/counter-orders/:id",
+        lazy: () => import("@/pages/store-admin/foodcourt/HallBillDetailPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/counter-orders",
+        lazy: () => import("@/pages/store-admin/foodcourt/CounterInboxPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/live-tokens",
+        lazy: () => import("@/pages/store-admin/foodcourt/CounterKitchenPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/banners",
+        lazy: () => import("@/pages/store-admin/BannersPage").then((m) => ({ Component: m.default })),
       },
       {
         path: "/store-admin/create-order",
@@ -166,6 +218,10 @@ const appRoutes: RouteObject[] = [
       {
         path: "/restaurant/pos",
         lazy: () => import("@/pages/restaurant/CaptainPosPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/restaurant/printer-settings",
+        lazy: () => import("@/pages/restaurant/PrinterSettingsPage").then((m) => ({ Component: m.default })),
       },
     ],
   },
@@ -226,12 +282,36 @@ const appRoutes: RouteObject[] = [
         lazy: () => import("@/pages/super-admin/PlansPage").then((m) => ({ Component: m.default })),
       },
       {
+        path: "/admin/banners",
+        lazy: () => import("@/pages/super-admin/BannersPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/categories",
+        lazy: () => import("@/pages/super-admin/GlobalCategoriesPage").then((m) => ({ Component: m.default })),
+      },
+      {
         path: "/admin/delivery-partners",
         lazy: () => import("@/pages/super-admin/DeliveryPartnersPage").then((m) => ({ Component: m.default })),
       },
       {
         path: "/admin/delivery-partners/:partnerId",
         lazy: () => import("@/pages/super-admin/DeliveryPartnerDetailPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/customers",
+        lazy: () => import("@/pages/super-admin/CustomersPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/customers/:customerId",
+        lazy: () => import("@/pages/super-admin/CustomerDetailPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/orders/:orderId",
+        lazy: () => import("@/pages/super-admin/AdminOrderDetailPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/delivery-pay",
+        lazy: () => import("@/pages/super-admin/DeliveryPayPage").then((m) => ({ Component: m.default })),
       },
     ],
   },

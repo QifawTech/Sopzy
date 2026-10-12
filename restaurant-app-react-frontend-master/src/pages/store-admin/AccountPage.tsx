@@ -1,9 +1,28 @@
 import { useState, useEffect } from "react";
-import { Loader2, Upload, CreditCard, User, Store as StoreIcon, Eye, EyeOff, Crown, Printer, Unplug, CheckCircle2, AlertCircle, Receipt } from "lucide-react";
+import { Loader2, Upload, CreditCard, User, Store as StoreIcon, Eye, EyeOff, Crown, Printer, Unplug, CheckCircle2, AlertCircle, Receipt, MapPin, LocateFixed } from "lucide-react";
+import QRCode from "qrcode";
+
+// QR always matches this screen. Laptop on localhost still prints the Wi-Fi
+// address, so the phone on the same Wi-Fi can scan. Production prints itself.
+function shopLink(slug: string): string {
+  const origin = window.location.origin;
+  try {
+    const host = new URL(origin).hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      const domain = (import.meta.env.VITE_APP_DOMAIN as string) || "";
+      if (domain) return `http://${domain}/shop/${slug}`;
+    }
+  } catch {
+    // broken origin: fall through
+  }
+  return `${origin}/shop/${slug}`;
+}
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { toast } from "sonner";
+import { handleImageUpload } from "@/lib/upload";
 import { storeApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { StorePinMap } from "@/components/super-admin/stores/StorePinMap";
 import {
   isWebSerialSupported,
   connectSerial,
@@ -25,7 +44,7 @@ import type { Store, PaymentConfigUpdate, StoreSubscriptionResponse } from "@/ty
 
 const EDITABLE_KEYS = new Set(["name", "phone", "gstin", "address"]);
 
-type Tab = "profile" | "charges" | "payment" | "subscription" | "printer";
+type Tab = "profile" | "charges" | "payment" | "subscription" | "printer" | "location";
 
 const DEFAULT_PAYMENT_CONFIG: PaymentConfigUpdate = {
   payment_gateway: "phonepe",
@@ -46,6 +65,7 @@ export default function AccountPage() {
   const [editData, setEditData] = useState<Partial<Store>>({});
   const [logoPreview, setLogoPreview] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfigUpdate>(DEFAULT_PAYMENT_CONFIG);
   const [isSavingPayment, setIsSavingPayment] = useState(false);
@@ -55,9 +75,23 @@ export default function AccountPage() {
 
   const [serialConnected, setSerialConnected] = useState(false);
   const [btConnected, setBtConnected] = useState(false);
+  const [qrUrl, setQrUrl] = useState("");
+
+  useEffect(() => {
+    if (!store) return;
+    const slug = store.store_id || store._id;
+    // Restaurant scan means dine-in: straight to menu, table goes in the cart.
+    const link = shopLink(slug) + (store.type === "restaurant" ? "?scan=1" : "");
+    QRCode.toDataURL(link, { width: 400, margin: 2 })
+      .then(setQrUrl)
+      .catch(() => setQrUrl(""));
+  }, [store]);
   const [printerLoading, setPrinterLoading] = useState(false);
   const [printerWidth, setPrinterWidthState] = useState(getPrinterWidth());
   const [connMode, setConnMode] = useState<ConnectionMode>(getConnectionMode());
+  const [allowCaptainPrint, setAllowCaptainPrint] = useState(false);
+  const [askBeforePrint, setAskBeforePrint] = useState(false);
+  const [isSavingPrinterOpts, setIsSavingPrinterOpts] = useState(false);
 
   useEffect(() => {
     if (connMode === "serial" && isWebSerialSupported()) {
@@ -136,6 +170,25 @@ export default function AccountPage() {
     setPrinterWidthState(width);
   };
 
+  const handleSavePrinterOpts = async (): Promise<void> => {
+    if (!storeId) return;
+    setIsSavingPrinterOpts(true);
+    try {
+      await storeApi.update(storeId, {
+        allow_captain_print: allowCaptainPrint,
+        ask_before_print: askBeforePrint,
+      });
+      const refreshed = await storeApi.getByIdAdmin(storeId);
+      setStore(refreshed);
+      try { localStorage.setItem("store", JSON.stringify(refreshed)); } catch { /* ignore */ }
+      toast.success("Printer options saved");
+    } catch {
+      toast.error("Failed to save printer options");
+    } finally {
+      setIsSavingPrinterOpts(false);
+    }
+  };
+
   useEffect(() => {
     if (!storeId) return;
     Promise.all([
@@ -147,6 +200,8 @@ export default function AccountPage() {
         setStore(storeData);
         setEditData(storeData);
         setLogoPreview(storeData.logo || "");
+        setAllowCaptainPrint(!!storeData.allow_captain_print);
+        setAskBeforePrint(!!storeData.ask_before_print);
         if (subData) setSubscription(subData);
         if (configData.configured) {
           setPaymentConfig({
@@ -164,16 +219,13 @@ export default function AccountPage() {
       .finally(() => setIsLoading(false));
   }, [storeId]);
 
-  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const base64 = reader.result as string;
-      setLogoPreview(base64);
-      setEditData((p) => ({ ...p, logo: base64 }));
-    };
-    reader.readAsDataURL(file);
+    const url = await handleImageUpload(file, setUploading);
+    if (!url) return;
+    setLogoPreview(url);
+    setEditData((p) => ({ ...p, logo: url }));
   };
 
   const handleSaveProfile = async (): Promise<void> => {
@@ -315,6 +367,18 @@ export default function AccountPage() {
           <Printer size={16} />
           Printer
         </button>
+        <button
+          onClick={() => setActiveTab("location")}
+          className={cn(
+            "flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-full transition-colors shrink-0 whitespace-nowrap",
+            activeTab === "location"
+              ? "bg-heading text-white"
+              : "border border-card-border text-heading hover:bg-muted-bg"
+          )}
+        >
+          <MapPin size={16} />
+          Location
+        </button>
       </div>
 
       {activeTab === "profile" && (
@@ -348,10 +412,35 @@ export default function AccountPage() {
               </div>
               <div>
                 <p className="text-sm text-center font-semibold text-heading">QR Code</p>
-              {store.qr_code && (
-                <img src={store.qr_code} alt="QR Code" className="w-20 h-20 rounded-lg border border-card-border shrink-0" />
+              {(qrUrl || store.qr_code) && (
+                <img src={qrUrl || store.qr_code} alt="QR Code" className="w-20 h-20 rounded-lg border border-card-border shrink-0" />
               )}
               </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-muted-bg border border-card-border flex items-center gap-3">
+              <div className="flex-1">
+                <p className="text-sm font-bold text-heading">Show in customer app</p>
+                <p className="text-xs text-subtle mt-0.5">ON = this store and its items appear in the mobile app.</p>
+              </div>
+              <button
+                onClick={async () => {
+                  if (!storeId) return;
+                  try {
+                    const next = !((store?.show_in_app ?? (store?.type === "restaurant" || store?.type === "cafe")) ?? false);
+                    await storeApi.update(storeId, { show_in_app: next });
+                    const refreshed = await storeApi.getByIdAdmin(storeId);
+                    setStore(refreshed);
+                    try { localStorage.setItem("store", JSON.stringify(refreshed)); } catch { /* ignore */ }
+                    toast.success(next ? "Visible in app" : "Hidden from app");
+                  } catch {
+                    toast.error("Save failed");
+                  }
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${((store?.show_in_app ?? (store?.type === "restaurant" || store?.type === "cafe")) ?? false) ? "bg-coral" : "bg-gray-300"}`}
+              >
+                <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transform transition-transform translate-y-0.5 ${((store?.show_in_app ?? (store?.type === "restaurant" || store?.type === "cafe")) ?? false) ? "translate-x-5" : "translate-x-0.5"}`} />
+              </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -442,7 +531,7 @@ export default function AccountPage() {
             <div className="flex justify-end pt-2">
               <button
                 onClick={handleSaveProfile}
-                disabled={isSaving}
+                disabled={isSaving || uploading}
                 className="flex items-center gap-2 px-5 py-2.5 bg-coral text-white text-sm font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors"
               >
                 {isSaving ? <Loader2 size={16} className="animate-spin" /> : null}
@@ -537,7 +626,7 @@ export default function AccountPage() {
             <div className="flex justify-end pt-2">
               <button
                 onClick={handleSaveProfile}
-                disabled={isSaving}
+                disabled={isSaving || uploading}
                 className="flex items-center gap-2 px-5 py-2.5 bg-coral text-white text-sm font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors"
               >
                 {isSaving ? <Loader2 size={16} className="animate-spin" /> : null}
@@ -614,6 +703,30 @@ export default function AccountPage() {
           </div>
 
           <div className="px-6 pb-6 space-y-5">
+            <div className="p-4 rounded-xl bg-muted-bg border border-card-border flex items-center gap-3">
+              <div className="flex-1">
+                <p className="text-sm font-bold text-heading">Automatic QR (PhonePe partner)</p>
+                <p className="text-xs text-subtle mt-0.5">ON = per-bill QR, money direct to your bank. OFF = today's manual flow.</p>
+              </div>
+              <button
+                onClick={async () => {
+                  if (!storeId) return;
+                  try {
+                    const next = !store?.auto_qr;
+                    await storeApi.update(storeId, { auto_qr: next });
+                    const refreshed = await storeApi.getByIdAdmin(storeId);
+                    setStore(refreshed);
+                    try { localStorage.setItem("store", JSON.stringify(refreshed)); } catch { /* ignore */ }
+                    toast.success(next ? "Automatic QR ON" : "Automatic QR OFF");
+                  } catch {
+                    toast.error("Save failed");
+                  }
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${store?.auto_qr ? "bg-coral" : "bg-gray-300"}`}
+              >
+                <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transform transition-transform translate-y-0.5 ${store?.auto_qr ? "translate-x-5" : "translate-x-0.5"}`} />
+              </button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label className="text-sm font-medium text-heading mb-1.5 block">Payment Gateway</label>
@@ -905,6 +1018,49 @@ export default function AccountPage() {
               </div>
             </div>
 
+            <div className="space-y-3 p-4 rounded-lg border border-card-border">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span>
+                  <span className="block text-sm font-medium text-heading">Captain Printing</span>
+                  <span className="block text-xs text-subtle mt-0.5">ON = captain pairs printer on his device and prints direct. OFF = single counter printer via admin.</span>
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={allowCaptainPrint}
+                  onClick={() => setAllowCaptainPrint((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${allowCaptainPrint ? "bg-coral" : "bg-gray-300"}`}
+                >
+                  <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transform transition-transform ${allowCaptainPrint ? "translate-x-5" : "translate-x-0.5"}`} />
+                </button>
+              </label>
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span>
+                  <span className="block text-sm font-medium text-heading">Ask before print</span>
+                  <span className="block text-xs text-subtle mt-0.5">ON = show Do you want to print the bill Yes/No. OFF = print automatic.</span>
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={askBeforePrint}
+                  onClick={() => setAskBeforePrint((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${askBeforePrint ? "bg-coral" : "bg-gray-300"}`}
+                >
+                  <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transform transition-transform ${askBeforePrint ? "translate-x-5" : "translate-x-0.5"}`} />
+                </button>
+              </label>
+              <div className="flex justify-end">
+                <button
+                  onClick={handleSavePrinterOpts}
+                  disabled={isSavingPrinterOpts}
+                  className="flex items-center gap-2 px-5 py-2.5 bg-coral text-white text-sm font-medium rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors"
+                >
+                  {isSavingPrinterOpts ? <Loader2 size={14} className="animate-spin" /> : null}
+                  {isSavingPrinterOpts ? "Saving..." : "Save Printer Options"}
+                </button>
+              </div>
+            </div>
+
             <div className="flex justify-end">
               <button
                 onClick={handleTestPrint}
@@ -918,6 +1074,83 @@ export default function AccountPage() {
           </div>
         </div>
       )}
+
+      {activeTab === "location" && store && (
+        <LocationTab storeId={storeId} initialLat={store.lat ?? null} initialLng={store.lng ?? null} />
+      )}
+    </div>
+  );
+}
+
+function LocationTab({ storeId, initialLat, initialLng }: { storeId: string; initialLat: number | null; initialLng: number | null }) {
+  const [lat, setLat] = useState<number | null>(initialLat);
+  const [lng, setLng] = useState<number | null>(initialLng);
+  const [locating, setLocating] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const useMyLocation = (): void => {
+    if (!navigator.geolocation) {
+      toast.error("Location not supported on this device");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setLat(p.coords.latitude);
+        setLng(p.coords.longitude);
+        setLocating(false);
+        toast.success("Pinned your current location. Move it by clicking if needed.");
+      },
+      () => {
+        setLocating(false);
+        toast.error("Could not get location. Allow location access and try again.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleSave = async (): Promise<void> => {
+    if (lat == null || lng == null) {
+      toast.error("Drop a pin on the map first");
+      return;
+    }
+    setSaving(true);
+    try {
+      await storeApi.update(storeId, { lat, lng });
+      toast.success("Shop location saved");
+    } catch {
+      toast.error("Failed to save location");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-card-border p-6 space-y-4">
+      <div className="flex items-center gap-2.5">
+        <MapPin size={20} className="text-heading" />
+        <h2 className="text-base font-semibold text-heading">Shop Location</h2>
+      </div>
+      <p className="text-sm text-subtle">Stand inside your shop and tap the button, or click the map. Delivery distance is measured from this pin.</p>
+      <button
+        onClick={useMyLocation}
+        disabled={locating}
+        className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-coral rounded-lg hover:bg-coral-hover disabled:opacity-50 transition-colors"
+      >
+        {locating ? <Loader2 size={16} className="animate-spin" /> : <LocateFixed size={16} />}
+        {locating ? "Locating..." : "Use my current location"}
+      </button>
+      <StorePinMap lat={lat} lng={lng} onChange={(la, ln) => { setLat(la); setLng(ln); }} />
+      <div className="flex justify-end">
+        <button
+          onClick={handleSave}
+          disabled={saving || lat == null}
+          className="flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-heading rounded-lg hover:opacity-90 disabled:opacity-50 transition-colors"
+        >
+          {saving ? <Loader2 size={14} className="animate-spin" /> : null}
+          {saving ? "Saving..." : "Save Location"}
+        </button>
+      </div>
     </div>
   );
 }

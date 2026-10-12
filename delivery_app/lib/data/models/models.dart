@@ -13,6 +13,7 @@ class DeliveryPartnerModel {
   final String? drivingLicenseImage;
   final bool isActive;
   final bool isApproved;
+  final bool isAvailable;
   final String? rejectionReason;
   final String? createdAt;
 
@@ -22,7 +23,7 @@ class DeliveryPartnerModel {
     this.vehicleType, this.vehicleName,
     this.aadharNumber, this.aadharImage, this.drivingLicenseNumber,
     this.drivingLicenseImage, required this.isActive, required this.isApproved,
-    this.rejectionReason, this.createdAt,
+    this.isAvailable = false, this.rejectionReason, this.createdAt,
   });
 
   factory DeliveryPartnerModel.fromJson(Map<String, dynamic> json) => DeliveryPartnerModel(
@@ -40,6 +41,7 @@ class DeliveryPartnerModel {
     drivingLicenseImage: json['driving_license_image'] as String?,
     isActive: json['is_active'] as bool? ?? false,
     isApproved: json['is_approved'] as bool? ?? false,
+    isAvailable: json['is_available'] as bool? ?? false,
     rejectionReason: json['rejection_reason'] as String?,
     createdAt: json['created_at'] as String?,
   );

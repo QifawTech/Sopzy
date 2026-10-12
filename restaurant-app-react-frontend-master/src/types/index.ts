@@ -62,7 +62,7 @@ export interface PaginatedResponse<T> {
 }
 
 // Store types
-export type StoreType = "tea_shop" | "restaurant" | "cafe" | "theatre";
+export type StoreType = "tea_shop" | "restaurant" | "cafe" | "theatre" | "food_court";
 
 export interface Store {
   _id: string;
@@ -82,9 +82,21 @@ export interface Store {
   qr_code?: string;
   delivery_fee_enabled?: boolean;
   delivery_fee?: number;
+  lat?: number | null;
+  lng?: number | null;
   gst_enabled?: boolean;
   gst_percent?: number;
   gst_inclusive?: boolean;
+  allow_captain_print?: boolean;
+  ask_before_print?: boolean;
+  allow_order_delete?: boolean;
+  phonepe_mid?: string | null;
+  auto_qr?: boolean;
+  show_in_app?: boolean | null;
+  court_code?: string | null;
+  food_court_id?: string | null;
+  revenue_percent?: number;
+  approval?: string;
   created_at?: string;
   updated_at?: string;
 }
@@ -100,6 +112,11 @@ export interface CreateStorePayload {
   admin_username: string;
   admin_password: string;
   type?: StoreType;
+  court_code?: string | null;
+  revenue_percent?: number | null;
+  approval?: string | null;
+  lat?: number | null;
+  lng?: number | null;
   subscription?: {
     plan_slug: string;
     billing_cycle: string;
@@ -112,6 +129,16 @@ export interface CreateStoreResponse {
 }
 
 // Menu types
+export interface MenuItemVariant {
+  name: string;
+  price: number;
+}
+
+export interface MenuItemAddOn {
+  name: string;
+  price: number;
+}
+
 export interface MenuItem {
   _id: string;
   id?: string;
@@ -119,9 +146,19 @@ export interface MenuItem {
   price: number;
   category: string;
   categoryName?: string;
+  description?: string;
   image: string;
   status: boolean;
   store: string;
+  variants?: MenuItemVariant[];
+  add_ons?: MenuItemAddOn[];
+  is_combo?: boolean;
+  combo_items?: string[];
+  free_delivery?: boolean;
+  discount_percent?: number;
+  offer_type?: "none" | "percent" | "bogo";
+  bogo_buy_x?: number;
+  bogo_get_y?: number;
 }
 
 export interface MenuCategory {
@@ -136,17 +173,37 @@ export interface CreateMenuItemPayload {
   name: string;
   price: number;
   category: string;
+  description?: string;
   image?: string;
   status: boolean;
   store: string;
+  variants?: MenuItemVariant[];
+  add_ons?: MenuItemAddOn[];
+  is_combo?: boolean;
+  combo_items?: string[];
+  free_delivery?: boolean;
+  discount_percent?: number;
+  offer_type?: "none" | "percent" | "bogo";
+  bogo_buy_x?: number;
+  bogo_get_y?: number;
 }
 
 export interface UpdateMenuItemPayload {
   name?: string;
   price?: number;
   category?: string;
+  description?: string;
   image?: string;
   status?: boolean;
+  variants?: MenuItemVariant[];
+  add_ons?: MenuItemAddOn[];
+  is_combo?: boolean;
+  combo_items?: string[];
+  free_delivery?: boolean;
+  discount_percent?: number;
+  offer_type?: "none" | "percent" | "bogo";
+  bogo_buy_x?: number;
+  bogo_get_y?: number;
 }
 
 // Order types
@@ -188,6 +245,10 @@ export interface OrderItem {
   quantity: number;
   row_total: number;
   category?: string;
+  variant?: string;
+  addons?: MenuItemAddOn[];
+  added_batch?: number;
+  status?: string;
 }
 
 export interface Order {
@@ -200,12 +261,23 @@ export interface Order {
   is_split_payment?: boolean;
   cash_amount?: number | null;
   upi_amount?: number | null;
+  amount_collected?: number | null;
+  balance_returned?: number | null;
   items: OrderItem[];
+  refund_items?: OrderRefundLine[];
+  refunded_amount?: number;
+  refund_reason?: string | null;
+  refunded_at?: string | null;
   subtotal?: number;
   delivery_fee?: number;
   gst_percent?: number;
   gst_amount?: number;
   gst_inclusive?: boolean;
+  discount_amount?: number;
+  free_delivery_by_store?: boolean;
+  wallet_amount?: number;
+  coupon_code?: string | null;
+  coupon_amount?: number;
   order_total: number;
   status: OrderStatus;
   payment_status: PaymentStatus;
@@ -214,12 +286,19 @@ export interface Order {
   order_date?: string;
   created_at: string;
   updated_at?: string;
+  printed_at?: string | null;
   customer_name?: string;
   customer_phone?: string;
   customer_address?: string;
   transaction_id?: string;
   theatre_service?: TheatreService;
   restaurant_service?: RestaurantService;
+  delivery_partner_id?: string;
+  delivery_accepted?: boolean;
+  prep_minutes?: number | null;
+  ready_by?: string | null;
+  rider_lat?: number | null;
+  rider_lng?: number | null;
 }
 
 export interface CreateOrderPayload {
@@ -240,6 +319,62 @@ export interface CreateOrderPayload {
   restaurant_service?: RestaurantService;
 }
 
+export interface OrderRefundLine {
+  item_id: string;
+  item_name: string;
+  variant?: string | null;
+  quantity: number;
+  amount: number;
+}
+
+export interface RefundLinePayload {
+  item_id: string;
+  variant?: string | null;
+  quantity: number;
+}
+
+export interface RefundOrderPayload {
+  lines: RefundLinePayload[];
+  reason: string;
+}
+
+export type BannerScope = "global" | "store";
+
+export interface Banner {
+  _id: string;
+  scope: BannerScope;
+  store?: string | null;
+  title: string;
+  subtitle?: string | null;
+  image?: string | null;
+  menu_item?: string | null;
+  active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface BannerPublic {
+  _id: string;
+  scope: BannerScope;
+  title: string;
+  subtitle?: string | null;
+  image?: string | null;
+  store?: string | null;
+  store_name?: string | null;
+  store_logo?: string | null;
+  menu_item?: string | null;
+}
+
+export interface CreateBannerPayload {
+  scope: BannerScope;
+  store?: string;
+  title: string;
+  subtitle?: string;
+  image?: string;
+  menu_item?: string;
+  active?: boolean;
+}
+
 // Theatre service details collected before ordering
 export type TheatreServiceType = "self" | "deliver";
 
@@ -258,6 +393,9 @@ export interface CartItem {
   row_total?: number;
   category?: string;
   image?: string;
+  cart_key?: string;
+  variant?: string;
+  addons?: MenuItemAddOn[];
 }
 
 export interface Quote {
@@ -291,6 +429,29 @@ export interface OrderSuccess {
   charges?: CartCharges;
 }
 
+// Dine-in running tab (restaurant scanner). Tab lives on server per table,
+// cart + last ref live in localStorage, so refresh / closed browser loses nothing.
+export interface DineInTabOrder {
+  order_id: string;
+  total: number;
+  status: string;
+  prep_minutes?: number | null;
+  items: { item_name: string; quantity: number; row_total: number; status?: string; batch?: number; variant?: string | null; addons?: { name: string }[] }[];
+}
+
+export interface DineInTab {
+  tableNumber: string;
+  orders: DineInTabOrder[];
+  total: number;
+  loading: boolean;
+  tracking: boolean;
+  setTracking: (value: boolean) => void;
+  refresh: (silent?: boolean) => Promise<void>;
+  addCurrentCart: () => Promise<void>;
+  payNow: () => Promise<void>;
+  payCounter: () => Promise<void>;
+}
+
 // Shared props passed from ShopPage (logic) to per-store-type view components
 export interface ShopViewProps {
   store: Store;
@@ -313,10 +474,14 @@ export interface ShopViewProps {
   chooseRestaurantService: (value: RestaurantSelection) => void;
   getItemQuantity: (itemId: string) => number;
   addToCart: (item: MenuItem) => void;
+  addCustomizedToCart: (item: MenuItem, variantName: string | undefined, variantPrice: number | undefined, addons: MenuItemAddOn[], quantity: number) => void;
   removeFromCart: (itemId: string) => void;
   updateQuantity: (itemId: string, quantity: number) => void;
   handlePlaceOrder: () => void;
   isOrdering: boolean;
+  dineInTab: DineInTab | null;
+  dineInScan: boolean;
+  lastRef: string | null;
   orderSuccess: OrderSuccess | null;
   setOrderSuccess: (value: OrderSuccess | null) => void;
   isDark: boolean;
@@ -504,6 +669,33 @@ export interface UserProfile {
   is_store_admin: boolean;
   is_super_admin: boolean;
   store?: string | Store;
+}
+
+// Super-admin customer management (app customers)
+export interface AdminCustomer {
+  id: string;
+  email: string;
+  username: string;
+  name?: string | null;
+  phone?: string | null;
+  profile_image?: string | null;
+  created_at?: string | null;
+}
+
+export interface AdminCustomerAddress {
+  id: string;
+  label: string;
+  address: string;
+  phone?: string | null;
+  lat: number;
+  lng: number;
+}
+
+export interface AdminCustomerDetail {
+  profile: AdminCustomer;
+  addresses: AdminCustomerAddress[];
+  orders: Order[];
+  wallet_balance: number;
 }
 
 // Staff management (store admin creates captain/KOT users for its own store)

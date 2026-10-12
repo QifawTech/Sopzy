@@ -11,7 +11,7 @@ export function LocationView({ location }: LocationViewProps) {
   const pos: [number, number] = [location.lat, location.lng];
   return (
     <div className="space-y-2">
-      <div className="h-52 rounded-lg overflow-hidden border border-card-border">
+      <div className="relative z-0 h-52 rounded-lg overflow-hidden border border-card-border">
         <MapContainer
           center={pos}
           zoom={16}

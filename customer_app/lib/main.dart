@@ -1,14 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'core/config/app_config.dart';
 import 'core/di/injection.dart';
+import 'core/push/push_service.dart';
 import 'core/theme/app_theme.dart';
 import 'presentation/blocs/auth/auth_bloc.dart';
+import 'presentation/blocs/cart/cart_bloc.dart';
+import 'presentation/blocs/order/order_bloc.dart';
 import 'presentation/screens/login_screen.dart';
 import 'presentation/screens/home_screen.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppConfig.load();
   initDependencies();
+  await PushService.init();
   runApp(const SopzyCustomerApp());
 }
 
@@ -17,13 +23,17 @@ class SopzyCustomerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Sopzy',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      home: BlocProvider(
-        create: (_) => sl<AuthBloc>()..add(AuthCheckRequested()),
-        child: BlocBuilder<AuthBloc, AuthState>(
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => sl<AuthBloc>()..add(AuthCheckRequested())),
+        BlocProvider(create: (_) => sl<CartBloc>()),
+        BlocProvider(create: (_) => sl<OrderBloc>()),
+      ],
+      child: MaterialApp(
+        title: 'Sopzy',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        home: BlocBuilder<AuthBloc, AuthState>(
           builder: (context, state) {
             if (state is AuthInitial || state is AuthLoading) {
               return const Scaffold(

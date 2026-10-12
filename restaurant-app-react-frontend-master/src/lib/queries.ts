@@ -30,7 +30,7 @@ export const queryKeys = {
   adminMenu: (storeId: string, page?: number, limit?: number) => ["menu", "admin", storeId, { page, limit }] as const,
   customerMenu: (storeId: string) => ["menu", "customer", storeId] as const,
   categories: (storeId: string, page?: number, limit?: number) => ["categories", storeId, { page, limit }] as const,
-  adminOrders: (storeId: string, page?: number, limit?: number) => ["orders", "admin", storeId, { page, limit }] as const,
+  adminOrders: (storeId: string, page?: number, limit?: number, orderType?: "pos" | "app") => ["orders", "admin", storeId, { page, limit, orderType }] as const,
   todayOrders: (storeId: string) => ["orders", "today", storeId] as const,
   ordersByDateRange: (storeId: string, start: string, end: string) =>
     ["orders", "dateRange", storeId, start, end] as const,
@@ -190,13 +190,16 @@ export function useDeleteCategory() {
 }
 
 // Orders
-export function useAdminOrders(storeId: string, page: number = 1, limit: number = DEFAULT_PAGE_SIZE) {
+export function useAdminOrders(storeId: string, page: number = 1, limit: number = DEFAULT_PAGE_SIZE, orderType?: "pos" | "app") {
   return useQuery({
-    queryKey: queryKeys.adminOrders(storeId, page, limit),
-    queryFn: () => orderApi.getAdminOrders(storeId, page, limit),
+    queryKey: queryKeys.adminOrders(storeId, page, limit, orderType),
+    queryFn: () => orderApi.getAdminOrders(storeId, page, limit, orderType),
     enabled: !!storeId,
     placeholderData: keepPreviousData,
     staleTime: 0,
+    // Live ops list: silent 5s pulse so new orders and status flips
+    // appear without refresh (same rhythm as KOT + POS boards).
+    refetchInterval: 5000,
   });
 }
 
@@ -260,7 +263,7 @@ export function useUpdateOrderStatus() {
       data,
     }: {
       orderId: string;
-      data: { status?: OrderStatus; payment_status?: PaymentStatus };
+      data: { status?: OrderStatus; payment_status?: PaymentStatus; prep_minutes?: number };
     }) => orderApi.updateStatus(orderId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["orders"] });

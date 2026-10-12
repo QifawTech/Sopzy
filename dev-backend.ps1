@@ -20,6 +20,45 @@ REFRESH_TOKEN_EXPIRE_DAYS=7
 "@ | Set-Content $envFile
 }
 
+# PhonePe / QR return trips must land on the phone: LAN address, not localhost.
+# Only rewrites this one line. All other keys (incl. PHONEPE_*) stay untouched.
+try {
+    $lanIpBk = ""
+    $ipsBk = foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($ni.OperationalStatus -ne "Up") { continue }
+        foreach ($ua in $ni.GetIPProperties().UnicastAddresses) {
+            if ($ua.Address.AddressFamily.ToString() -eq "InterNetwork") { $ua.Address.IPAddressToString }
+        }
+    }
+    $ipsBk = @($ipsBk | Where-Object { $_ -ne "127.0.0.1" } | Select-Object -Unique)
+    $lanIpBk = ($ipsBk | Where-Object { $_ -like "192.168.*" } | Select-Object -First 1)
+    if (-not $lanIpBk) { $lanIpBk = ($ipsBk | Select-Object -First 1) }
+    if ($lanIpBk) {
+        $envText = Get-Content $envFile -Raw
+        $lanUrl = "http://${lanIpBk}:5173"
+        if ($envText -match "(?m)^FRONTEND_APP_URL=.*$") {
+            $envText = $envText -replace "(?m)^FRONTEND_APP_URL=.*$", "FRONTEND_APP_URL=$lanUrl"
+        } else {
+            $envText = $envText.TrimEnd() + "`nFRONTEND_APP_URL=$lanUrl`n"
+        }
+        Set-Content $envFile $envText -NoNewline
+        Write-Host "==> FRONTEND_APP_URL=${lanUrl} (phones use this)" -ForegroundColor Green
+    }
+} catch { Write-Host "==> LAN detect skipped, localhost kept." -ForegroundColor Yellow
+}
+
+# Push signing key for FCM. Auto-loads so order pushes work locally
+# without manual env setup every terminal.
+if (-not $env:GOOGLE_APPLICATION_CREDENTIALS) {
+    $keyPath = Join-Path $HOME ".sopzy/firebase-service-account.json"
+    if (Test-Path $keyPath) {
+        $env:GOOGLE_APPLICATION_CREDENTIALS = $keyPath
+        Write-Host "==> Push key loaded from ~/.sopzy." -ForegroundColor Cyan
+    } else {
+        Write-Host "==> No push key at ~/.sopzy. Pushes stay silent." -ForegroundColor Yellow
+    }
+}
+
 Set-Location $backendDir
 
 Write-Host "==> Preflight checks..." -ForegroundColor Cyan
@@ -47,7 +86,7 @@ function Install-BackendDeps {
     # --python pins installs to the venv explicitly, no shell activation needed.
     $sep = [System.IO.Path]::DirectorySeparatorChar
     $venvPython = if ($sep -eq '\') { Join-Path $backendDir ".venv/Scripts/python.exe" } else { Join-Path $backendDir ".venv/bin/python" }
-    uv pip install --python $venvPython fastapi uvicorn "motor>=3.6,<3.7" "beanie>=1.27,<2.0" pydantic pydantic-settings python-jose bcrypt cryptography python-multipart python-dotenv "qrcode[pil]" pillow pandas openpyxl slowapi email-validator "setuptools<81" bleach
+    uv pip install --python $venvPython fastapi uvicorn websockets "motor>=3.6,<3.7" "beanie>=1.27,<2.0" pydantic pydantic-settings python-jose bcrypt cryptography python-multipart python-dotenv "qrcode[pil]" pillow pandas openpyxl slowapi email-validator "setuptools<81" bleach boto3 httpx "google-auth>=2.30" requests
 }
 
 Write-Host "==> Installing dependencies..." -ForegroundColor Cyan

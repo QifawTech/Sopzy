@@ -80,6 +80,8 @@ export default function CreateOrderPage() {
         item_price: c.item_price,
         quantity: c.quantity,
         row_total: c.item_price * c.quantity,
+        variant: c.variant,
+        addons: c.addons,
       })),
       total: orderTotal,
       date: new Date().toLocaleString("en-IN"),
@@ -155,6 +157,7 @@ export default function CreateOrderPage() {
           setPaymentStep("success");
           setOrderSuccess({ orderId, orderTotal: total, transactionId: status.transaction_id || undefined });
           await autoPrintReceipt(orderId, total, cartSnapshot);
+          orderApi.markPrinted(orderId).catch(() => {});
           setCart([]);
         }
       } catch {
@@ -186,6 +189,7 @@ export default function CreateOrderPage() {
         const orderId = await createOrderAndQuote("cash");
         toast.success("Order created successfully");
         await autoPrintReceipt(orderId, charges.total, cart);
+        orderApi.markPrinted(orderId).catch(() => {});
         setCart([]);
       } else {
         const cartSnapshot = [...cart];

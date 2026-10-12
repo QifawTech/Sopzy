@@ -12,6 +12,10 @@ class StoreRepositoryImpl implements StoreRepository {
   Store _mapStore(StoreModel m) => Store(
     id: m.id, name: m.name, storeId: m.storeId,
     logo: m.logo, type: m.type, address: m.address, phone: m.phone,
+    deliveryFeeEnabled: m.deliveryFeeEnabled, deliveryFee: m.deliveryFee,
+    lat: m.lat, lng: m.lng,
+    custBase: m.custBase, custPerKm: m.custPerKm, custFreeKm: m.custFreeKm,
+    gstEnabled: m.gstEnabled, gstPercent: m.gstPercent, gstInclusive: m.gstInclusive,
   );
 
   Category _mapCategory(CategoryModel m) => Category(
@@ -21,9 +25,17 @@ class StoreRepositoryImpl implements StoreRepository {
   MenuItem _mapMenuItem(MenuItemModel m) => MenuItem(
     id: m.id, name: m.name, description: m.description,
     price: m.price, image: m.image, category: m.category,
-    store: m.store, isAvailable: m.isAvailable,
+    categoryName: m.categoryName,
+    store: m.store, storeName: m.storeName, storeLogo: m.storeLogo,
+    counterId: m.counterId, counterName: m.counterName, counterLogo: m.counterLogo, hall: m.hall,
+    isAvailable: m.isAvailable, isCombo: m.isCombo,
+    freeDelivery: m.freeDelivery, discountPercent: m.discountPercent,
+    offerType: m.offerType, bogoBuyX: m.bogoBuyX, bogoGetY: m.bogoGetY,
+    variants: m.variants.map((v) => ItemOption(name: v.name, price: v.price)).toList(),
+    addOns: m.addOns.map((a) => ItemOption(name: a.name, price: a.price)).toList(),
   );
 
+  // Visibility lives on the server (store toggle). Client lists everything sent.
   @override
   Future<List<Store>> getAllStores() async {
     final stores = await remote.getAllStores();
@@ -90,4 +102,32 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<bool> isLoggedIn() => remote.isLoggedIn();
+
+  CustomerProfile _mapProfile(CustomerProfileModel m) => CustomerProfile(
+    id: m.id, email: m.email, username: m.username,
+    name: m.name, phone: m.phone, profileImage: m.profileImage,
+  );
+
+  @override
+  Future<CustomerProfile> getProfile() async => _mapProfile(await remote.getProfile());
+
+  @override
+  Future<CustomerProfile> updateProfile({String? name, String? phone, String? profileImage}) async =>
+      _mapProfile(await remote.updateProfile(name: name, phone: phone, profileImage: profileImage));
+
+  CustomerAddress _mapAddress(CustomerAddressModel m) => CustomerAddress(
+    id: m.id, label: m.label, flat: m.flat, address: m.address,
+    landmark: m.landmark, phone: m.phone, lat: m.lat, lng: m.lng,
+  );
+
+  @override
+  Future<List<CustomerAddress>> getAddresses() async =>
+      (await remote.getAddresses()).map(_mapAddress).toList();
+
+  @override
+  Future<CustomerAddress> addAddress({required String label, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng}) async =>
+      _mapAddress(await remote.addAddress(label: label, flat: flat, address: address, landmark: landmark, phone: phone, lat: lat, lng: lng));
+
+  @override
+  Future<void> deleteAddress(String id) => remote.deleteAddress(id);
 }

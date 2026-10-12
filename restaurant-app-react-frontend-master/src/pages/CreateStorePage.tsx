@@ -5,13 +5,13 @@ import {
   ImagePlus, X, Phone, ArrowRight, Check, UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
-import { storeApi } from "@/lib/api";
+import { isPhoneOtpConfigured, sendPhoneOtp, verifyPhoneOtp, resetPhoneOtp, OTP_BYPASS } from "@/lib/firebase";
+import { handleImageUpload } from "@/lib/upload";
+import { storeApi, foodcourtApi } from "@/lib/api";
 import { rootUrl } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import type { StoreType } from "@/types";
 import { BrandLogo } from "@/components/shared/BrandLogo";
-
-const MOCK_OTP = "123456";
 
 interface FormData {
   name: string;
@@ -58,9 +58,18 @@ export default function CreateStorePage() {
   });
   const [logoBase64, setLogoBase64] = useState<string>("");
   const [logoPreview, setLogoPreview] = useState<string>("");
+  // Food court join: code box, hall name confirm, Yes to link.
+  const [courtCode, setCourtCode] = useState("");
+  const [courtName, setCourtName] = useState<string | null>(null);
+  const [courtLinked, setCourtLinked] = useState(false);
+  const [courtChecking, setCourtChecking] = useState(false);
+  // Food Court Counter: UI-only type. Submits as restaurant + code.
+  const [uiType, setUiType] = useState<string>(formData.type);
+  const isCounterJoin = uiType === "food_court_counter" && courtLinked;
   const [menuFile] = useState<File | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const handleChange = (field: keyof FormData, value: string): void => {
@@ -74,16 +83,14 @@ export default function CreateStorePage() {
     }
   };
 
-  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const base64 = reader.result as string;
-      setLogoBase64(base64);
-      setLogoPreview(base64);
-    };
-    reader.readAsDataURL(file);
+    const url = await handleImageUpload(file, setUploading);
+    if (url) {
+      setLogoBase64(url);
+      setLogoPreview(url);
+    }
   };
 
   const removeLogo = (): void => {
@@ -91,19 +98,43 @@ export default function CreateStorePage() {
     setLogoPreview("");
   };
 
+  const checkCourtCode = async (): Promise<void> => {
+    const code = courtCode.trim().toUpperCase();
+    if (!code) return;
+    setCourtChecking(true);
+    setCourtName(null);
+    setCourtLinked(false);
+    try {
+      const hall = await foodcourtApi.lookupCode(code);
+      setCourtName(hall.name);
+    } catch {
+      toast.error("Invalid food court code");
+    } finally {
+      setCourtChecking(false);
+    }
+  };
+
   const handleSendOtp = async (): Promise<void> => {
     if (formData.phone.length !== 10) {
       setErrors({ phone: "Enter a valid 10-digit phone number" });
       return;
     }
+    if (!isPhoneOtpConfigured() && !OTP_BYPASS) {
+      setErrors({ phone: "Phone OTP is not configured yet" });
+      return;
+    }
     setErrors({});
     setIsSendingOtp(true);
-    // TODO: Replace with actual OTP API call
-    await new Promise((r) => setTimeout(r, 1000));
-    setOtpSent(true);
-    setIsSendingOtp(false);
-    toast.success("OTP sent to +91 " + formData.phone);
-    setTimeout(() => otpRefs.current[0]?.focus(), 100);
+    try {
+      await sendPhoneOtp(formData.phone);
+      setOtpSent(true);
+      toast.success("OTP sent to +91 " + formData.phone);
+      setTimeout(() => otpRefs.current[0]?.focus(), 100);
+    } catch (err) {
+      setErrors({ phone: err instanceof Error ? err.message : "Failed to send OTP" });
+    } finally {
+      setIsSendingOtp(false);
+    }
   };
 
   const handleOtpChange = (index: number, value: string): void => {
@@ -149,26 +180,31 @@ export default function CreateStorePage() {
       return;
     }
     setIsVerifyingOtp(true);
-    // TODO: Replace with actual OTP verify API call
-    await new Promise((r) => setTimeout(r, 800));
-    if (enteredOtp === MOCK_OTP) {
+    try {
+      await verifyPhoneOtp(enteredOtp);
       setIsOtpVerified(true);
       setIsVerifyingOtp(false);
       toast.success("Phone number verified!");
       setTimeout(() => setStep(2), 400);
-    } else {
+    } catch {
       setIsVerifyingOtp(false);
-      setErrors({ otp: "Invalid OTP. Try 123456" });
+      setErrors({ otp: "Invalid OTP. Check the SMS and try again." });
     }
   };
 
   const handleResendOtp = async (): Promise<void> => {
     setOtp(["", "", "", "", "", ""]);
     setErrors({});
+    resetPhoneOtp();
     setIsSendingOtp(true);
-    await new Promise((r) => setTimeout(r, 1000));
-    setIsSendingOtp(false);
-    toast.success("OTP resent to +91 " + formData.phone);
+    try {
+      await sendPhoneOtp(formData.phone);
+      toast.success("OTP resent to +91 " + formData.phone);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to resend OTP");
+    } finally {
+      setIsSendingOtp(false);
+    }
     otpRefs.current[0]?.focus();
   };
 
@@ -177,8 +213,11 @@ export default function CreateStorePage() {
     if (!formData.name.trim()) errs.name = "Store name is required";
     if (!formData.email.trim()) errs.email = "Email is required";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errs.email = "Invalid email format";
-    if (!formData.fssai_number.trim()) errs.fssai_number = "FSSAI number is required";
-    if (!formData.address.trim()) errs.address = "Address is required";
+    if (uiType === "food_court_counter" && !courtLinked) errs.courtCode = "Check code and tap Yes";
+    if (!isCounterJoin) {
+      if (!formData.fssai_number.trim()) errs.fssai_number = "FSSAI number is required";
+      if (!formData.address.trim()) errs.address = "Address is required";
+    }
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -206,8 +245,10 @@ export default function CreateStorePage() {
     try {
       const store = await storeApi.register({
         ...formData,
+        type: uiType === "food_court_counter" ? "restaurant" : formData.type,
         phone: `+91${formData.phone}`,
         logo: logoBase64 || undefined,
+        court_code: isCounterJoin && courtCode.trim() ? courtCode.trim().toUpperCase() : undefined,
         subscription: { plan_slug: planSlug, billing_cycle: billingCycle },
       });
       if (menuFile) {
@@ -299,6 +340,7 @@ export default function CreateStorePage() {
                 </div> */}
 
                 <div className="max-w-sm mx-auto space-y-4">
+                  <div id="otp-recaptcha" />
                   <div>
                     <label className="block text-sm font-medium text-heading mb-1.5">Phone Number</label>
                     <div className="flex">
@@ -425,24 +467,68 @@ export default function CreateStorePage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-heading mb-1.5">Store Type</label>
-                    <select value={formData.type} onChange={(e) => handleChange("type", e.target.value)} className={inputClass}>
+                    <select
+                      value={uiType}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setUiType(v);
+                        setCourtName(null);
+                        setCourtLinked(false);
+                        if (v !== "food_court_counter") handleChange("type", v);
+                      }}
+                      className={inputClass}
+                    >
                       <option value="restaurant">Restaurant</option>
                       <option value="tea_shop">Tea Shop</option>
                       <option value="cafe">Cafe</option>
                       <option value="theatre">Theatre</option>
+                      <option value="food_court">Food Court (hall)</option>
+                      <option value="food_court_counter">Food Court Counter</option>
                     </select>
                   </div>
+                  {!isCounterJoin && (
                   <div>
                     <label className="block text-sm font-medium text-heading mb-1.5">GSTIN</label>
                     <input type="text" value={formData.gstin} onChange={(e) => handleChange("gstin", e.target.value)} placeholder="Optional" className={inputClass} />
                   </div>
+                  )}
                 </div>
 
+                {uiType === "food_court_counter" && (
+                  <div>
+                    <label className="block text-sm font-medium text-heading mb-1.5">Food court code</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={courtCode}
+                        onChange={(e) => { setCourtCode(e.target.value.toUpperCase()); setCourtName(null); setCourtLinked(false); }}
+                        placeholder="FC-XXXX"
+                        className={inputClass}
+                      />
+                      <button type="button" onClick={checkCourtCode} disabled={courtChecking || !courtCode.trim()} className="px-4 py-2.5 text-sm font-medium rounded-lg border border-card-border hover:bg-muted-bg disabled:opacity-50">
+                        {courtChecking ? "..." : "Check"}
+                      </button>
+                    </div>
+                    {courtName && !courtLinked && (
+                      <div className="mt-2 p-3 rounded-lg bg-green-50 border border-green-200 flex items-center gap-2">
+                        <p className="text-sm text-heading flex-1">Join <strong>{courtName}</strong>?</p>
+                        <button type="button" onClick={() => setCourtLinked(true)} className="px-4 py-1.5 text-sm font-semibold rounded-lg bg-coral text-white">Yes</button>
+                      </div>
+                    )}
+                    {courtLinked && courtName && (
+                      <p className="text-xs text-green-700 mt-1.5">Linked to {courtName}. Hall sets your % after signup.</p>
+                    )}
+                    {errors.courtCode && <p className="text-danger text-xs mt-1">{errors.courtCode}</p>}
+                  </div>
+                )}
+
+                {!isCounterJoin && (
                 <div>
                   <label className="block text-sm font-medium text-heading mb-1.5">FSSAI Number <span className="text-danger">*</span></label>
                   <input type="text" value={formData.fssai_number} onChange={(e) => handleChange("fssai_number", e.target.value)} placeholder="14-digit FSSAI license number" className={inputClass} />
                   {errors.fssai_number && <p className="text-danger text-xs mt-1">{errors.fssai_number}</p>}
                 </div>
+                )}
 
                 <div>
                   <label className="block text-sm font-medium text-heading mb-1.5">Email <span className="text-danger">*</span></label>
@@ -450,11 +536,13 @@ export default function CreateStorePage() {
                   {errors.email && <p className="text-danger text-xs mt-1">{errors.email}</p>}
                 </div>
 
+                {!isCounterJoin && (
                 <div>
                   <label className="block text-sm font-medium text-heading mb-1.5">Address <span className="text-danger">*</span></label>
                   <textarea value={formData.address} onChange={(e) => handleChange("address", e.target.value)} placeholder="Full store address" rows={2} className={inputClass} />
                   {errors.address && <p className="text-danger text-xs mt-1">{errors.address}</p>}
                 </div>
+                )}
 
                 <button
                   type="button"
@@ -493,7 +581,7 @@ export default function CreateStorePage() {
 
                 <button
                   type="submit"
-                  disabled={isLoading}
+                  disabled={isLoading || uploading}
                   className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-coral rounded-lg hover:bg-coral-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-2"
                 >
                   {isLoading ? <Loader2 size={16} className="animate-spin" /> : null}

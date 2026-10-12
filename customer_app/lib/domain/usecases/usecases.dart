@@ -68,3 +68,35 @@ class IsLoggedIn {
   IsLoggedIn(this.repo);
   Future<bool> call() => repo.isLoggedIn();
 }
+
+class GetProfile {
+  final AuthRepository repo;
+  GetProfile(this.repo);
+  Future<CustomerProfile> call() => repo.getProfile();
+}
+
+class UpdateProfile {
+  final AuthRepository repo;
+  UpdateProfile(this.repo);
+  Future<CustomerProfile> call({String? name, String? phone, String? profileImage}) =>
+      repo.updateProfile(name: name, phone: phone, profileImage: profileImage);
+}
+
+class GetAddresses {
+  final AuthRepository repo;
+  GetAddresses(this.repo);
+  Future<List<CustomerAddress>> call() => repo.getAddresses();
+}
+
+class SaveAddress {
+  final AuthRepository repo;
+  SaveAddress(this.repo);
+  Future<CustomerAddress> call({required String label, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng}) =>
+      repo.addAddress(label: label, flat: flat, address: address, landmark: landmark, phone: phone, lat: lat, lng: lng);
+}
+
+class DeleteAddress {
+  final AuthRepository repo;
+  DeleteAddress(this.repo);
+  Future<void> call(String id) => repo.deleteAddress(id);
+}

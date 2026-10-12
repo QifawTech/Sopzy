@@ -9,12 +9,14 @@ import {
   Store,
   CreditCard,
   Bike,
+  LayoutGrid,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   LogOut,
   User,
   Users,
+  Image as ImageIcon,
   ChefHat,
   X,
   FileText,
@@ -48,7 +50,9 @@ const storeAdminMenu: MenuGroup[] = [
       { label: "Categories", path: "/store-admin/catalog/category", icon: <FolderOpen size={16} /> },
     ],
   },
-  { label: "Orders", icon: <ClipboardList size={18} />, path: "/store-admin/orders" },
+  { label: "POS Orders", icon: <ClipboardList size={18} />, path: "/store-admin/orders" },
+  { label: "Sopzy Orders", icon: <ClipboardList size={18} />, path: "/store-admin/sopzy-orders" },
+  { label: "Banners", icon: <ImageIcon size={18} />, path: "/store-admin/banners" },
   { label: "POS", icon: <ShoppingCart size={18} />, path: "/store-admin/create-order" },
   { label: "Pages", icon: <FileText size={18} />, path: "/store-admin/pages" },
 ];
@@ -59,10 +63,29 @@ const theatreScreensMenuItem: MenuGroup = {
   path: "/store-admin/screens",
 };
 
+const hallMenu: MenuGroup[] = [
+  { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/store-admin/hall" },
+  { label: "POS", icon: <ShoppingCart size={18} />, path: "/store-admin/hall/desk" },
+  { label: "Orders", icon: <ClipboardList size={18} />, path: "/store-admin/hall/tokens" },
+  { label: "Counters", icon: <Store size={18} />, path: "/store-admin/hall/counters" },
+];
+
 const staffMenuItem: MenuGroup = {
   label: "Staff",
   icon: <Users size={18} />,
   path: "/store-admin/staff",
+};
+
+const counterOrdersItem: MenuGroup = {
+  label: "Counter Orders",
+  icon: <ClipboardList size={18} />,
+  path: "/store-admin/counter-orders",
+};
+
+const counterKitchenItem: MenuGroup = {
+  label: "Live Tokens",
+  icon: <ChefHat size={18} />,
+  path: "/store-admin/live-tokens",
 };
 
 // Restaurant staff roles get a minimal, role-specific menu.
@@ -77,8 +100,12 @@ const kotMenu: MenuGroup[] = [
 const superAdminMenu: MenuGroup[] = [
   { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/admin/dashboard" },
   { label: "Stores", icon: <Store size={18} />, path: "/admin/stores" },
+  { label: "Customers", icon: <User size={18} />, path: "/admin/customers" },
   { label: "Plans", icon: <CreditCard size={18} />, path: "/admin/plans" },
+  { label: "Banners", icon: <ImageIcon size={18} />, path: "/admin/banners" },
+  { label: "Categories", icon: <LayoutGrid size={18} />, path: "/admin/categories" },
   { label: "Delivery Partners", icon: <Bike size={18} />, path: "/admin/delivery-partners" },
+  { label: "Delivery Pay", icon: <CreditCard size={18} />, path: "/admin/delivery-pay" },
 ];
 
 interface SidebarProps {
@@ -122,6 +149,14 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
 
   const storeId = localStorage.getItem("store_id") || "";
   const [planName, setPlanName] = useState("");
+  const [allowCaptainPrint, setAllowCaptainPrint] = useState(() => {
+    try {
+      const raw = localStorage.getItem("store");
+      return !!JSON.parse(raw || "{}")?.allow_captain_print;
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     if (!isStoreAdmin || !storeId) return;
@@ -132,20 +167,70 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
       .catch(() => {});
   }, [isStoreAdmin, storeId]);
 
+  useEffect(() => {
+    if (isStoreAdmin || !storeId) return;
+    storeApi.getById(storeId)
+      .then((s) => {
+        setAllowCaptainPrint(!!s.allow_captain_print);
+        try { localStorage.setItem("store", JSON.stringify(s)); } catch { /* ignore */ }
+      })
+      .catch(() => {});
+  }, [isStoreAdmin, storeId]);
+
   const subtitle = isStoreAdmin && planName ? `${planName.charAt(0).toUpperCase()}${planName.slice(1)} Plan` : userEmail;
 
   // Restaurant and cafe admins use the dine-in POS (table# + mobile) as their only POS, and
   // manage staff — the kitchen (KOT) board is for KOT users only.
-  const storeMenu: MenuGroup[] = isRestaurant || isCafe
-    ? [
-        ...storeAdminMenu.map((m) =>
-          m.path === "/store-admin/create-order" ? { ...m, path: "/restaurant/pos" } : m
-        ),
-        staffMenuItem,
-      ]
-    : isTheatre
-      ? [...storeAdminMenu, theatreScreensMenuItem]
-      : storeAdminMenu;
+  // Food-only pages (Sopzy orders, banners) hide for tea/theatre.
+  // Their POS Orders shows as plain "Orders". Restaurant + cafe unchanged.
+  const foodMenu: MenuGroup[] = (isRestaurant || isCafe)
+    ? storeAdminMenu
+    : storeAdminMenu
+        .filter(
+          (m) => m.path !== "/store-admin/sopzy-orders" && m.path !== "/store-admin/banners"
+        )
+        .map((m) =>
+          m.path === "/store-admin/orders" ? { ...m, label: "Orders" } : m
+        );
+  const isFoodCourt = storeType === "food_court";
+  // Counter inside a hall: cooks only. No POS billing menu.
+  const isCounter = (() => {
+    try {
+      const raw = localStorage.getItem("store");
+      const parsed = raw ? JSON.parse(raw) : null;
+      return !!(parsed && typeof parsed === "object" && parsed.food_court_id);
+    } catch {
+      return false;
+    }
+  })();
+  // Counters: Dashboard, Catalog, Live Tokens, Counter Orders,
+  // Sopzy Orders. No Staff for now. Banners stay.
+  const counterMenu = (base: MenuGroup[]): MenuGroup[] => {
+    const ordered: MenuGroup[] = [];
+    for (const m of base) {
+      if (m.path === "/store-admin/dashboard") {
+        ordered.push(m);
+      } else if (m.label === "Catalog") {
+        ordered.push(m);
+      }
+    }
+    ordered.push(counterKitchenItem, counterOrdersItem);
+    return ordered;
+  };
+  const noPos = (base: MenuGroup[]): MenuGroup[] =>
+    isCounter ? counterMenu(base) : base;
+  const storeMenu: MenuGroup[] = isFoodCourt
+    ? hallMenu
+    : isRestaurant || isCafe
+      ? [
+          ...noPos(foodMenu).map((m) =>
+            m.path === "/store-admin/create-order" ? { ...m, path: "/restaurant/pos" } : m
+          ),
+          ...(isCounter ? [] : [staffMenuItem]),
+        ]
+      : isTheatre
+        ? [...noPos(foodMenu), theatreScreensMenuItem]
+        : noPos(foodMenu);
   const menuGroups: MenuGroup[] = isSuperAdmin
     ? superAdminMenu
     : isStoreAdmin
@@ -189,7 +274,20 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
     setExpanded((prev) => ({ ...prev, [label]: !prev[label] }));
   };
 
-  const isActive = (path: string): boolean => location.pathname === path;
+  // Detail pages keep the parent lit (eye navigation).
+  const DETAIL_PARENTS: [string, string][] = [
+    ["/store-admin/orders/", "/store-admin/orders"],
+    ["/store-admin/hall/orders/", "/store-admin/hall/tokens"],
+    ["/store-admin/counter-orders/", "/store-admin/counter-orders"],
+    ["/store-admin/hall/counter/", "/store-admin/hall/desk"],
+  ];
+  const isActive = (path: string): boolean => {
+    if (location.pathname === path) return true;
+    for (const [prefix, parent] of DETAIL_PARENTS) {
+      if (parent === path && location.pathname.startsWith(prefix)) return true;
+    }
+    return false;
+  };
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent): void => {
@@ -302,6 +400,15 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
                   >
                     <User size={16} className="text-gray-500" />
                     Account
+                  </button>
+                )}
+                {!isStoreAdmin && role === "captain" && allowCaptainPrint && (
+                  <button
+                    onClick={() => { setShowUserMenu(false); navigate("/restaurant/printer-settings"); handleNavClick(); }}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                  >
+                    <User size={16} className="text-gray-500" />
+                    Printer Settings
                   </button>
                 )}
                 <button

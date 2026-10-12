@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/error/failures.dart';
+import '../../../core/push/push_service.dart';
 import '../../../domain/usecases/usecases.dart';
 
 abstract class AuthEvent extends Equatable {
@@ -76,6 +77,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
   Future<void> _onCheck(AuthCheckRequested event, Emitter<AuthState> emit) async {
     final loggedIn = await isLoggedIn();
+    if (loggedIn) await PushService.uploadToken('/customer/fcm-token');
     emit(loggedIn ? AuthAuthenticated() : AuthUnauthenticated());
   }
 
@@ -83,6 +85,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(AuthLoading());
     try {
       await login(username: event.username, password: event.password);
+      await PushService.uploadToken('/customer/fcm-token');
       emit(AuthAuthenticated());
     } on Failure catch (f) {
       emit(AuthError(f.message));
@@ -103,6 +106,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         profileImage: event.profileImage,
       );
       await login(username: event.username, password: event.password);
+      await PushService.uploadToken('/customer/fcm-token');
       emit(AuthAuthenticated());
     } on Failure catch (f) {
       emit(AuthError(f.message));

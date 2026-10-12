@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
-import { ShoppingCart, IndianRupee, Users, Store, Bike } from "lucide-react";
+import { ShoppingCart, IndianRupee, Users, Store, Bike, Gift } from "lucide-react";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
-import { dashboardApi } from "@/lib/api";
+import { dashboardApi, walletApi } from "@/lib/api";
+import { formatCurrency } from "@/lib/utils";
 
 interface Overview {
   orders_count: number;
@@ -23,12 +24,16 @@ const stats = [
 export default function DashboardPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [burn, setBurn] = useState<{ issued: number; scratched: number; redeemed: number; expired: number; coupons?: { issued: number; meal_issued: number; delivery_issued: number; used: number } } | null>(null);
 
   useEffect(() => {
     dashboardApi.getSuperAdminOverview()
       .then(setData)
       .catch(() => setData(null))
       .finally(() => setIsLoading(false));
+    walletApi.stats()
+      .then((j) => setBurn(j))
+      .catch(() => {});
   }, []);
 
   return (
@@ -54,6 +59,29 @@ export default function DashboardPage() {
             </div>
           </div>
         ))}
+      </div>
+      <div className="bg-white rounded-xl border border-card-border p-5">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-amber-50 text-amber-600"><Gift size={20} /></div>
+          <div>
+            <p className="text-sm text-subtle">Wallet burn (Sopzy pays)</p>
+            <p className="text-xl font-bold text-heading">{burn ? formatCurrency(burn.redeemed) : "—"}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+          <div><p className="text-subtle">Issued</p><p className="font-semibold text-heading">{burn ? formatCurrency(burn.issued) : "—"}</p></div>
+          <div><p className="text-subtle">Scratched</p><p className="font-semibold text-heading">{burn ? formatCurrency(burn.scratched) : "—"}</p></div>
+          <div><p className="text-subtle">Redeemed</p><p className="font-semibold text-heading">{burn ? formatCurrency(burn.redeemed) : "—"}</p></div>
+          <div><p className="text-subtle">Expired</p><p className="font-semibold text-heading">{burn ? formatCurrency(burn.expired) : "—"}</p></div>
+        </div>
+        {burn?.coupons && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm mt-3 pt-3 border-t border-card-border">
+            <div><p className="text-subtle">Coupons issued</p><p className="font-semibold text-heading">{burn.coupons.issued}</p></div>
+            <div><p className="text-subtle">Meal</p><p className="font-semibold text-heading">{burn.coupons.meal_issued}</p></div>
+            <div><p className="text-subtle">Delivery</p><p className="font-semibold text-heading">{burn.coupons.delivery_issued}</p></div>
+            <div><p className="text-subtle">Used</p><p className="font-semibold text-heading">{burn.coupons.used}</p></div>
+          </div>
+        )}
       </div>
     </div>
   );

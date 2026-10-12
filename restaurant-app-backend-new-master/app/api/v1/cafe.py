@@ -19,6 +19,7 @@ from app.models.schemas import (
     CafeOrderListItem,
     CafeUpdateOrderRequest,
 )
+from app.services.order_service import _broadcast_order_event, apply_bill_offers
 
 router = APIRouter()
 
@@ -283,6 +284,30 @@ async def collect_payment(
         )
     if order.payment_status == "paid":
         raise HTTPException(status_code=400, detail="Order is already paid")
+    apply_bill_offers(
+        order,
+        payload.discount_amount or 0.0,
+        payload.free_delivery_by_store,
+    )
+    requested_coupon = (payload.coupon_code or "").strip().upper() or None
+    requested_delivery_coupon = (payload.delivery_coupon_code or "").strip().upper() or None
+    if requested_delivery_coupon:
+        raise HTTPException(status_code=400, detail="Delivery coupons need a delivery order")
+    coupon_obj = None
+    order.coupon_code = None
+    order.coupon_amount = 0.0
+    order.delivery_coupon_code = None
+    order.delivery_coupon_amount = 0.0
+    if requested_coupon:
+        from app.services import coupon_service as _coupon_cafe
+
+        coupon_obj = await _coupon_cafe.validate_coupon(requested_coupon, order.store)
+        if coupon_obj.kind != "meal":
+            raise HTTPException(status_code=400, detail="Only meal coupons work on cafe bills")
+        meal_off = min(round(float(coupon_obj.value), 2), order.order_total)
+        order.coupon_code = coupon_obj.code
+        order.coupon_amount = meal_off
+        order.order_total = round(max(0.0, float(order.order_total) - meal_off), 2)
     if payload.amount_collected is None or payload.amount_collected < 0:
         raise HTTPException(
             status_code=400, detail="amount_collected must be >= 0",
@@ -320,6 +345,14 @@ async def collect_payment(
     order.collected_by = current_user.id
     order.updated_at = datetime.now(UTC)
     await order.save()
+    if coupon_obj is not None:
+        from app.services.coupon_service import burn_coupon as _burn_cafe
+
+        await _burn_cafe(coupon_obj, order)
+    from app.services.wallet_service import issue_for_order as _issue_card_cafe
+
+    await _issue_card_cafe(order)
+    await _broadcast_order_event(order, "payment_updated")
 
     return CafeCollectPaymentResponse(
         order_id=str(order.order_id or order.id),

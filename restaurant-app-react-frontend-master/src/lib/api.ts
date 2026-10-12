@@ -16,6 +16,8 @@ import type {
   LoginCredentials,
   LoginResponse,
   UserProfile,
+  AdminCustomer,
+  AdminCustomerDetail,
   Quote,
   PaymentConfigUpdate,
   PaymentConfigResponse,
@@ -41,6 +43,8 @@ import type {
   StaffUser,
   CreateStaffPayload,
   UpdateStaffPayload,
+  Banner,
+  CreateBannerPayload,
 } from "@/types";
 
 declare module "axios" {
@@ -258,8 +262,8 @@ export const orderApi = {
     api.get<Order[]>(`/orders/${storeName}`).then((r) => r.data),
   getCustomerOrderDetail: (storeName: string, orderId: string): Promise<Order> =>
     api.get<Order>(`/orders/${storeName}/${orderId}`).then((r) => r.data),
-  getAdminOrders: (storeId: string, page?: number, limit?: number): Promise<PaginatedResponse<Order>> =>
-    api.get<PaginatedResponse<Order>>(`/orders/store/${storeId}`, { params: { page, limit } }).then((r) => r.data),
+  getAdminOrders: (storeId: string, page?: number, limit?: number, orderType?: "pos" | "app"): Promise<PaginatedResponse<Order>> =>
+    api.get<PaginatedResponse<Order>>(`/orders/store/${storeId}`, { params: { page, limit, ...(orderType ? { order_type: orderType } : {}) } }).then((r) => r.data),
   getAdminOrderDetail: (storeId: string, orderId: string): Promise<Order> =>
     api.get<Order>(`/orders/store/${storeId}/${orderId}`).then((r) => r.data),
   getToday: (storeId: string): Promise<Order[]> =>
@@ -270,8 +274,31 @@ export const orderApi = {
     api.get<Order[]>(`/orders/store/${storeId}/date-range/${startDate}/${endDate}`).then((r) => r.data),
   updateOrder: (storeId: string, orderId: string, data: { status?: string; payment_status?: string }): Promise<Order> =>
     api.patch<Order>(`/orders/store/${storeId}/${orderId}`, data).then((r) => r.data),
-  updateStatus: (orderId: string, data: { status?: OrderStatus; payment_status?: PaymentStatus }): Promise<Order> =>
+  updateStatus: (orderId: string, data: { status?: OrderStatus; payment_status?: PaymentStatus; prep_minutes?: number }): Promise<Order> =>
     api.patch<Order>(`/orders/${orderId}/status`, data).then((r) => r.data),
+  markPrinted: (orderId: string): Promise<{ message: string; order_id: string }> =>
+    api.patch<{ message: string; order_id: string }>(`/orders/${orderId}/printed`, {}).then((r) => r.data),
+  addItems: (orderId: string, items: OrderItem[]): Promise<{ order_id: string; added_batch: number; order_total: number; status: string }> =>
+    api.post(`/orders/${orderId}/add-items`, { items }).then((r) => r.data),
+  removeBatch: (orderId: string, batch: number): Promise<{ order_id: string; order_total: number; status: string }> =>
+    api.delete(`/orders/${orderId}/batch/${batch}`).then((r) => r.data),
+  collectPayment: (orderId: string, data: { amount_collected: number; cash_amount?: number; upi_amount?: number; is_split_payment?: boolean; payment_method?: string; discount_amount?: number; free_delivery_by_store?: boolean; coupon_code?: string; delivery_coupon_code?: string }): Promise<{ order_id: string; order_total: number; amount_collected: number; balance_returned: number; payment_status: string; cash_amount?: number | null; upi_amount?: number | null; is_split_payment: boolean }> =>
+    api.post(`/orders/${orderId}/collect-payment`, data).then((r) => r.data),
+  assignDelivery: (orderId: string, partnerId: string): Promise<Order> =>
+    api.patch<Order>(`/orders/${orderId}/assign`, { partner_id: partnerId }).then((r) => r.data),
+  handoverDelivery: (orderId: string): Promise<{ order_id: string; otp: string; status: string }> =>
+    api.post(`/orders/${orderId}/handover`).then((r) => r.data),
+  refundOrder: (orderId: string, data: { lines: { item_id: string; variant?: string | null; quantity: number }[]; reason: string }): Promise<Order> =>
+    api.post<Order>(`/orders/${orderId}/refund`, data).then((r) => r.data),
+  validateCoupon: (code: string): Promise<{ code: string; kind: string; value: number; customer_name?: string | null; expires_at?: string | null }> =>
+    api.post(`/pos/coupons/validate`, { code }).then((r) => r.data),
+  remove: (orderId: string): Promise<{ message: string }> =>
+    api.delete<{ message: string }>(`/orders/${orderId}`).then((r) => r.data),
+};
+
+export const deliveryApi = {
+  partners: (): Promise<{ id: string; name: string; phone: string; vehicle?: string | null; is_available: boolean }[]> =>
+    api.get(`/delivery/partners`).then((r) => r.data),
 };
 
 export const dashboardApi = {
@@ -359,6 +386,158 @@ export const staffApi = {
     api.delete(`/store-admin/staff/${staffId}`).then(() => undefined),
 };
 
+export const bannerApi = {
+  adminList: (params?: { scope?: string; store_id?: string; page?: number; limit?: number }): Promise<PaginatedResponse<Banner>> =>
+    api.get<PaginatedResponse<Banner>>("/banners/admin", { params }).then((r) => r.data),
+  create: (data: CreateBannerPayload): Promise<{ id: string; message: string }> =>
+    api.post<{ id: string; message: string }>("/banners", data).then((r) => r.data),
+  update: (bannerId: string, data: Partial<CreateBannerPayload> & { active?: boolean }): Promise<{ message: string }> =>
+    api.patch<{ message: string }>(`/banners/${bannerId}`, data).then((r) => r.data),
+  remove: (bannerId: string): Promise<void> =>
+    api.delete(`/banners/${bannerId}`).then(() => undefined),
+};
+export interface GlobalCategory {
+  id: string;
+  name: string;
+  image: string | null;
+  active: boolean;
+}
+export const foodcourtApi = {
+  lookupCode: (code: string): Promise<{ id: string; name: string }> =>
+    api.get<{ id: string; name: string }>(`/food-courts/code/${code}`).then((r) => r.data),
+  counters: (hallId: string): Promise<FoodCourtCounter[]> =>
+    api.get<FoodCourtCounter[]>(`/food-courts/${hallId}/counters`).then((r) => r.data),
+  requests: (hallId: string): Promise<FoodCourtCounter[]> =>
+    api.get<FoodCourtCounter[]>(`/food-courts/${hallId}/requests`).then((r) => r.data),
+  createCounter: (hallId: string, data: { name: string; email: string; phone: string; admin_username: string; admin_password: string; revenue_percent: number; logo?: string }): Promise<{ id: string; message: string }> =>
+    api.post(`/food-courts/${hallId}/counters`, data).then((r) => r.data),
+  approve: (hallId: string, storeId: string, revenuePercent: number): Promise<{ message: string }> =>
+    api.post(`/food-courts/${hallId}/approve/${storeId}`, { revenue_percent: revenuePercent }).then((r) => r.data),
+  createBill: (hallId: string, data: { lines: FoodCourtBillLine[]; payment_method: string; cash_amount?: number; upi_amount?: number }): Promise<{ token: string; total: number; id: string }> =>
+    api.post(`/food-courts/${hallId}/bills`, data).then((r) => r.data),
+  todayBills: (hallId: string): Promise<FoodCourtBill[]> =>
+    api.get<FoodCourtBill[]>(`/food-courts/${hallId}/bills/today`).then((r) => r.data),
+  markPaid: (billId: string): Promise<{ message: string }> =>
+    api.post(`/food-courts/bills/${billId}/mark-paid`, {}).then((r) => r.data),
+  getBill: (billId: string): Promise<FoodCourtBill & { hall_name?: string }> =>
+    api.get(`/food-courts/bills/${billId}`).then((r) => r.data),
+  inbox: (): Promise<FoodCourtBill[]> =>
+    api.get<FoodCourtBill[]>(`/food-courts/counter/inbox`).then((r) => r.data),
+  publicHalls: (): Promise<{ id: string; name: string; counters: { id: string; name: string; logo: string | null }[] }[]> =>
+    api.get(`/food-courts/public`).then((r) => r.data),
+  guestBill: (hallId: string, data: { lines: FoodCourtBillLine[]; payment_method: string }): Promise<{ token: string; total: number; id: string; redirect_url?: string; ref?: string }> =>
+    api.post(`/food-courts/${hallId}/guest-bills`, data).then((r) => r.data),
+  guestCheckout: (hallId: string, data: { lines: FoodCourtBillLine[]; payment_method: string; cart_key?: string }): Promise<{ redirect_url: string; ref: string }> =>
+    api.post(`/food-courts/${hallId}/guest-checkout`, data).then((r) => r.data),
+  collect: (billId: string): Promise<{ message: string }> =>
+    api.post(`/food-courts/bills/${billId}/collect`, {}).then((r) => r.data),
+  payouts: (hallId: string, days?: number): Promise<FoodCourtPayouts> =>
+    api.get<FoodCourtPayouts>(`/food-courts/${hallId}/payouts`, { params: { days: days ?? 7 } }).then((r) => r.data),
+  myCourt: (): Promise<{ hall: FoodCourtCounter | null; approval: string; revenue_percent: number }> =>
+    api.get(`/food-courts/mine`).then((r) => r.data),
+};
+
+export interface ShopGuestItem {
+  item_id: string;
+  quantity: number;
+  variant?: string | null;
+  addons?: string[];
+}
+
+export interface ShopTableOrder {
+  order_id: string;
+  total: number;
+  status: string;
+  prep_minutes?: number | null;
+  items: { item_name: string; quantity: number; row_total: number; status?: string; batch?: number; variant?: string | null; addons?: { name: string }[] }[];
+}
+
+// Public scanner ordering. No login. Cafe = pay first (UPI only).
+// Restaurant dine-in = running table tab, pay at end.
+export const shopGuestApi = {
+  guestCheckout: (storeId: string, data: { items?: ShopGuestItem[]; order_ids?: string[]; table_number?: string; customer_phone?: string; cart_key?: string }): Promise<{ redirect_url: string; ref: string }> =>
+    api.post(`/shops/${storeId}/guest-checkout`, data).then((r) => r.data),
+  tableAdd: (storeId: string, data: { table_number: string; items: ShopGuestItem[]; customer_phone?: string }): Promise<{ order_id: string; order_total: number }> =>
+    api.post(`/shops/${storeId}/table-add`, data).then((r) => r.data),
+  tableOpen: (storeId: string, table: string): Promise<{ orders: ShopTableOrder[]; total: number }> =>
+    api.get(`/shops/${storeId}/table-open`, { params: { table } }).then((r) => r.data),
+  tableClose: (storeId: string, data: { table_number: string; method: string }): Promise<{ orders: string[]; total: number; message: string }> =>
+    api.post(`/shops/${storeId}/table-close`, data).then((r) => r.data),
+  guestOrder: (ref: string): Promise<{ order_id?: string; order_ids?: string[]; total: number; store: string }> =>
+    api.get(`/tsp/guest-order/${encodeURIComponent(ref)}`).then((r) => r.data),
+};
+export interface FoodCourtCounter {
+  id: string;
+  name: string;
+  store_id: string;
+  logo: string | null;
+  type: string;
+  revenue_percent: number;
+  approval: string;
+}
+export interface FoodCourtBillLine {
+  store: string;
+  store_name: string;
+  item_id: string;
+  item_name: string;
+  price: number;
+  quantity: number;
+  serve_mode: string;
+  collected: boolean;
+}
+export interface FoodCourtBill {
+  id: string;
+  token: string;
+  total: number;
+  payment_method: string;
+  cash_amount?: number | null;
+  upi_amount?: number | null;
+  payment_status?: string;
+  source?: string;
+  created_at: string | null;
+  done: boolean;
+  lines: FoodCourtBillLine[];
+  split: { store: string; store_name: string; subtotal: number; percent: number; hall_cut: number; counter_gets: number }[];
+}
+export interface FoodCourtPayouts {
+  bills: number;
+  total: number;
+  hall_cut: number;
+  counters_pay: number;
+  rows: { store: string; store_name: string; subtotal: number; percent: number; hall_cut: number; counter_gets: number }[];
+}
+export const globalCategoryApi = {
+  adminList: (): Promise<GlobalCategory[]> =>
+    api.get<GlobalCategory[]>("/global-categories/admin").then((r) => r.data),
+  create: (data: { name: string; image?: string | null }): Promise<{ id: string; message: string }> =>
+    api.post<{ id: string; message: string }>("/global-categories", data).then((r) => r.data),
+  update: (id: string, data: { name?: string; image?: string | null; active?: boolean }): Promise<{ message: string }> =>
+    api.patch<{ message: string }>(`/global-categories/${id}`, data).then((r) => r.data),
+  remove: (id: string): Promise<void> =>
+    api.delete(`/global-categories/${id}`).then(() => undefined),
+};
+export const tspApi = {
+  pay: (data: { kind: string; ref_id: string; store_id: string }): Promise<{ redirect_url: string; ref: string }> =>
+    api.post(`/tsp/pay`, data).then((r) => r.data),
+  status: (ref: string): Promise<{ ref: string; state: string }> =>
+    api.get(`/tsp/status/${encodeURIComponent(ref)}`).then((r) => r.data),
+  config: (storeId: string): Promise<{ auto_qr: boolean; mid_set: boolean }> =>
+    api.get(`/tsp/config/${storeId}`).then((r) => r.data),
+};
+export const walletApi = {
+  stats: (): Promise<{ issued: number; scratched: number; redeemed: number; expired: number; coupons?: { issued: number; meal_issued: number; delivery_issued: number; used: number } }> =>
+    api.get("/admin/wallet-stats").then((r) => r.data),
+  couponSummary: (storeId: string): Promise<{ month_delivery_issued: number; month_delivery_quota: number; month_meal_issued: number; month_meal_quota: number; meal_value_burn: number }> =>
+    api.get(`/store/${storeId}/coupon-summary`).then((r) => r.data),
+};
+
+export const uploadApi = {
+  presign: (filename: string, contentType: string): Promise<{ upload_url: string; public_url: string; key: string; max_bytes: number }> =>
+    api.post("/uploads/presign", { filename, content_type: contentType }).then((r) => r.data),
+  presignPublic: (filename: string, contentType: string): Promise<{ upload_url: string; public_url: string; key: string; max_bytes: number }> =>
+    api.post("/uploads/presign-public", { filename, content_type: contentType }).then((r) => r.data),
+};
+
 export const paymentApi = {
   initiate: (orderId: string): Promise<PaymentInitiateResponse> =>
     api.post<PaymentInitiateResponse>("/payments/initiate", { order_id: orderId }).then((r) => r.data),
@@ -373,8 +552,36 @@ export const deliveryPartnerApi = {
     api.get<PaginatedResponse<DeliveryPartner>>("/admin/delivery-partners", { params: { page, limit } }).then((r) => r.data),
   getById: (partnerId: string): Promise<DeliveryPartner> =>
     api.get<DeliveryPartner>(`/admin/delivery-partners/${partnerId}`).then((r) => r.data),
+  getOrders: (partnerId: string): Promise<Order[]> =>
+    api.get<Order[]>(`/admin/delivery-partners/${partnerId}/orders`).then((r) => r.data),
   update: (partnerId: string, data: UpdateDeliveryPartnerPayload): Promise<DeliveryPartner> =>
     api.patch<DeliveryPartner>(`/admin/delivery-partners/${partnerId}`, data).then((r) => r.data),
+};
+
+export const adminCustomerApi = {
+  getAll: (page: number = 1, limit: number = 10, q?: string): Promise<PaginatedResponse<AdminCustomer>> =>
+    api.get<PaginatedResponse<AdminCustomer>>("/admin/customers", { params: { page, limit, q } }).then((r) => r.data),
+  getById: (customerId: string): Promise<AdminCustomerDetail> =>
+    api.get<AdminCustomerDetail>(`/admin/customers/${customerId}`).then((r) => r.data),
+};
+
+export const adminOrderApi = {
+  getById: (orderId: string): Promise<Order> =>
+    api.get<Order>(`/admin/orders/${orderId}`).then((r) => r.data),
+};
+
+export interface DeliveryPaySettings {
+  base_pay: number;
+  per_km_rate: number;
+  free_km: number;
+  commission_percent: number;
+}
+
+export const deliveryPayApi = {
+  get: (): Promise<DeliveryPaySettings> =>
+    api.get<DeliveryPaySettings>("/admin/settings/delivery-pay").then((r) => r.data),
+  update: (data: DeliveryPaySettings): Promise<DeliveryPaySettings> =>
+    api.patch<DeliveryPaySettings>("/admin/settings/delivery-pay", data).then((r) => r.data),
 };
 
 export interface CafeOrderItem {
@@ -440,12 +647,16 @@ export const cafeApi = {
     api.get<CafeBillResponse>(`/cafe/orders/${orderId}/bill`).then((r) => r.data),
   getBillUpiQr: (orderId: string): Promise<CafeUpiQrResponse> =>
     api.post<CafeUpiQrResponse>(`/cafe/orders/${orderId}/get-bill`, { payment_method: "upi_qr" }).then((r) => r.data),
-  collectPayment: (orderId: string, amountCollected: number, options?: { cash_amount?: number; upi_amount?: number; is_split_payment?: boolean }): Promise<CafeCollectResponse> =>
+  collectPayment: (orderId: string, amountCollected: number, options?: { cash_amount?: number; upi_amount?: number; is_split_payment?: boolean; discount_amount?: number; free_delivery_by_store?: boolean; coupon_code?: string; delivery_coupon_code?: string }): Promise<CafeCollectResponse> =>
     api.post<CafeCollectResponse>(`/cafe/orders/${orderId}/collect-payment`, {
       amount_collected: amountCollected,
       cash_amount: options?.cash_amount,
       upi_amount: options?.upi_amount,
       is_split_payment: options?.is_split_payment ?? false,
+      discount_amount: options?.discount_amount ?? 0,
+      free_delivery_by_store: options?.free_delivery_by_store ?? false,
+      coupon_code: options?.coupon_code,
+      delivery_coupon_code: options?.delivery_coupon_code,
     }).then((r) => r.data),
   hold: (orderId: string, paymentMethod?: string): Promise<Order> =>
     api.post<Order>(`/cafe/orders/${orderId}/hold`, paymentMethod ? { payment_method: paymentMethod } : {}).then((r) => r.data),
