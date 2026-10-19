@@ -2,6 +2,7 @@ import 'package:get_it/get_it.dart';
 import '../../data/datasources/api_client.dart';
 import '../../data/datasources/order_datasource.dart';
 import '../../data/datasources/remote_datasources.dart';
+import '../../data/datasources/voice_token_datasource.dart';
 import '../../data/repositories/repository_impl.dart';
 import '../../domain/repositories/repositories.dart';
 import '../../domain/usecases/usecases.dart';
@@ -21,6 +22,9 @@ void initDependencies() {
   sl.registerLazySingleton<StoreRemoteDataSource>(() => StoreRemoteDataSource(sl()));
   sl.registerLazySingleton<AuthRemoteDataSource>(() => AuthRemoteDataSource(sl()));
   sl.registerLazySingleton<OrderRemoteDataSource>(() => OrderRemoteDataSource(sl()));
+  // The voice token call does not use ApiClient: it goes to the voice platform,
+  // not to Sopzy, so it shares neither the base URL nor the JWT refresh logic.
+  sl.registerLazySingleton<VoiceTokenDataSource>(() => VoiceTokenDataSource());
 
   // Repositories
   sl.registerLazySingleton<StoreRepository>(() => StoreRepositoryImpl(sl()));

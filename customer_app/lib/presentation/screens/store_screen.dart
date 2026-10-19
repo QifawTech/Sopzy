@@ -10,6 +10,7 @@ import '../../data/models/models.dart';
 import '../../domain/entities/entities.dart';
 import '../blocs/cart/cart_bloc.dart';
 import '../blocs/store/store_bloc.dart';
+import '../widgets/voice_agent_launcher.dart';
 import 'cart_screen.dart';
 import 'item_detail_screen.dart';
 
@@ -57,6 +58,7 @@ class _StoreViewState extends State<_StoreView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      floatingActionButton: VoiceAgentLauncher(store: widget.store),
       appBar: AppBar(
         title: Text(widget.store.name),
         actions: [

@@ -10,6 +10,8 @@
 	<string>Sopzy Customer</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Centers the delivery pin on your current location.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Sopzy uses your microphone so you can order by talking to the restaurant.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
