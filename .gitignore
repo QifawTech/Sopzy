@@ -24,3 +24,14 @@ Thumbs.db
 *.err
 *.out
 build.zip
+# Secrets / sensitive (never commit)
+password.txt
+*.pem
+*.key
+# Local planning notes (not part of the app)
+implementation_plan.md
+integration_plan.md
+flutter_voice_plan.md
+voice_plan.md
+# Local helper scripts
+customer_app/run-voice.cmd

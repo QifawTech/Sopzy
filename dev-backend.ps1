@@ -17,6 +17,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES=30
 FRONTEND_APP_URL=http://localhost:5173
 JWT_SECRET=local-dev-secret-change-in-production
 REFRESH_TOKEN_EXPIRE_DAYS=7
+VOICE_AGENT_API_TOKEN=local-dev-voice-agent-token
 "@ | Set-Content $envFile
 }
 

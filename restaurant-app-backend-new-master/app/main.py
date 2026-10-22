@@ -31,6 +31,7 @@ from app.api.v1 import (
     theatre_screens,
     tsp,
     uploads,
+    voice_agent,
     wallet,
     ws,
 )
@@ -169,6 +170,7 @@ app.include_router(theatre_screens.router, prefix="/api/v1", tags=["theatre-scre
 app.include_router(uploads.router, prefix="/api/v1", tags=["uploads"])
 app.include_router(wallet.router, prefix="/api/v1", tags=["wallet"])
 app.include_router(cafe.router, prefix="/api/v1/cafe", tags=["cafe"])
+app.include_router(voice_agent.router, prefix="/api/v1", tags=["voice-agent"])
 app.include_router(ws.router)
 
 
