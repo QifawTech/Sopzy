@@ -32,6 +32,10 @@ VITE_FIREBASE_API_KEY=AIzaSyBiZqy1AxiVqkkCcD-r5f1M178kC7lmNzc
 VITE_FIREBASE_AUTH_DOMAIN=sopzy-9abe4.firebaseapp.com
 VITE_FIREBASE_PROJECT_ID=sopzy-9abe4
 VITE_FIREBASE_APP_ID=1:5992653612:web:522cdd234d3a5b86064289
+VITE_VOICE_WIDGET_URL=http://15.207.137.4:8000/widget.js
+VITE_VOICE_WS_HOST=ws://15.207.137.4:8000
+VITE_VOICE_TENANT_ID=ac09a7fd-5b69-4b1e-86d0-6f908aa9a93f
+VITE_VOICE_API_KEY=sk_live_709136d309a1b5b0c5929bd5ae8223ed
 "@ | Set-Content (Join-Path $frontendDir ".env") -NoNewline
 
 Write-Host "==> Checking tools..." -ForegroundColor Cyan

@@ -1,0 +1,158 @@
+"""Voice Agent HTTP surface. Thin: every decision lives in voice_agent_service.
+
+Response shapes here are fixed by what the Voice Agent parses:
+  * /restaurants must be a BARE ARRAY with the key "id" (its sync parser
+    rejects a wrapper object and rejects "restaurant_id").
+  * the create-order response must carry "order_id" at the TOP LEVEL, because
+    the tool's spoken template is "... the order ID is {order_id}."
+  * restaurantId (camelCase) in the query string, restaurant_id (snake_case)
+    in the create-order body. That is what the agent sends; both are honoured
+    exactly as sent.
+
+Auth is attached to the router, not to individual routes, so a route added
+later cannot accidentally be public.
+"""
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel
+
+from app.api.v1.auth import limiter
+from app.core.voice_auth import require_voice_agent_token
+from app.services import voice_agent_service
+
+router = APIRouter(
+    prefix="/voice-agent",
+    tags=["voice-agent"],
+    dependencies=[Depends(require_voice_agent_token)],
+)
+
+
+class VoiceOrderItemIn(BaseModel):
+    name: str
+    quantity: int = 1
+    special_instructions: str | None = None
+
+
+class VoiceOrderIn(BaseModel):
+    items: list[VoiceOrderItemIn]
+    customer_name: str | None = None
+    customer_phone: str | None = None
+    order_type: str | None = None  # dine_in | takeaway | delivery
+    table_number: str | None = None
+    restaurant_id: str | None = None  # snake_case in the BODY
+
+
+@router.get("/restaurants")
+@limiter.limit("30/minute")
+async def list_restaurants(request: Request) -> list[dict[str, str]]:
+    # Bare array, key "id". Do not wrap this.
+    return await voice_agent_service.list_voice_restaurants()
+
+
+@router.get("/menu")
+@limiter.limit("120/minute")
+async def get_menu(
+    request: Request,
+    restaurantId: str | None = Query(None),  # noqa: N803 - the agent sends camelCase
+    category: str | None = Query(None),
+    search: str | None = Query(None),
+) -> dict:
+    store = await voice_agent_service.resolve_store(restaurantId)
+    items = await voice_agent_service.get_menu(store, category=category, search=search)
+    return {"success": True, "items": items}
+
+
+@router.get("/menu/{item_id}")
+@limiter.limit("120/minute")
+async def get_menu_item(
+    request: Request,
+    item_id: str,
+    restaurantId: str | None = Query(None),  # noqa: N803
+) -> dict:
+    store = await voice_agent_service.resolve_store(restaurantId)
+    item = await voice_agent_service.get_menu_item(store, item_id)
+    return {"success": True, "item": item}
+
+
+@router.get("/price")
+@limiter.limit("120/minute")
+async def get_price(
+    request: Request,
+    item_name: str = Query(...),
+    restaurantId: str | None = Query(None),  # noqa: N803
+) -> dict:
+    store = await voice_agent_service.resolve_store(restaurantId)
+    priced = await voice_agent_service.get_item_price(store, item_name)
+    return {"success": True, **priced}
+
+
+@router.post("/orders")
+@limiter.limit("60/minute")
+async def create_order(
+    request: Request,
+    payload: VoiceOrderIn,
+    restaurantId: str | None = Query(None),  # noqa: N803
+) -> dict:
+    store = await voice_agent_service.resolve_store(
+        payload.restaurant_id or restaurantId
+    )
+    order = await voice_agent_service.create_voice_order(
+        store,
+        items=payload.items,
+        customer_name=payload.customer_name,
+        customer_phone=payload.customer_phone,
+        order_type=payload.order_type,
+        table_number=payload.table_number,
+    )
+    return {
+        "success": True,
+        "order_id": order.order_id,  # must stay top level
+        "total": order.order_total,
+        "status": order.status,
+        "estimated_time": voice_agent_service._estimated_time(order),
+        "items_count": len(order.items),
+    }
+
+
+@router.get("/orders/{order_id}")
+@limiter.limit("60/minute")
+async def get_order(
+    request: Request,
+    order_id: str,
+    restaurantId: str | None = Query(None),  # noqa: N803
+) -> dict:
+    store = await voice_agent_service.resolve_store(restaurantId)
+    order = await voice_agent_service.get_voice_order(store, order_id)
+    return {"success": True, **order}
+
+
+@router.delete("/orders/{order_id}")
+@limiter.limit("60/minute")
+async def cancel_order(
+    request: Request,
+    order_id: str,
+    restaurantId: str | None = Query(None),  # noqa: N803
+) -> dict:
+    # The agent omits the body when the caller gave no reason, so a missing or
+    # unparseable body is normal here, not an error.
+    reason = None
+    try:
+        body = await request.json()
+        if isinstance(body, dict):
+            reason = body.get("reason")
+    except Exception:
+        reason = None
+
+    store = await voice_agent_service.resolve_store(restaurantId)
+    result = await voice_agent_service.cancel_voice_order(store, order_id, reason)
+    return {"success": True, **result}
+
+
+@router.get("/payment-info")
+@limiter.limit("60/minute")
+async def get_payment_info(
+    request: Request,
+    restaurantId: str | None = Query(None),  # noqa: N803
+) -> dict:
+    store = await voice_agent_service.resolve_store(restaurantId)
+    return {"success": True, **voice_agent_service.payment_info(store)}
