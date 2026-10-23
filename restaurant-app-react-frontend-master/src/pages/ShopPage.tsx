@@ -4,6 +4,7 @@ import { useShopData } from "@/components/shop/useShopData";
 import { DefaultShopView } from "@/components/shop/DefaultShopView";
 import { TheatreShopView } from "@/components/shop/TheatreShopView";
 import { RestaurantShopView } from "@/components/shop/RestaurantShopView";
+import { VoiceWidget } from "@/components/shop/VoiceWidget";
 import { InvalidStore } from "@/components/shared/InvalidStore";
 import { StoreUnavailable } from "@/components/shared/StoreUnavailable";
 import type { ShopViewProps } from "@/types";
@@ -25,12 +26,19 @@ export default function ShopPage() {
 
   const viewProps: ShopViewProps = { ...shop, store };
 
-  switch (store.type) {
-    case "theatre":
-      return <TheatreShopView {...viewProps} />;
-    case "restaurant":
-      return <RestaurantShopView {...viewProps} />;
-    default:
-      return <DefaultShopView {...viewProps} />;
-  }
+  const view =
+    store.type === "theatre" ? (
+      <TheatreShopView {...viewProps} />
+    ) : store.type === "restaurant" ? (
+      <RestaurantShopView {...viewProps} />
+    ) : (
+      <DefaultShopView {...viewProps} />
+    );
+
+  return (
+    <>
+      {view}
+      <VoiceWidget store={store} />
+    </>
+  );
 }
