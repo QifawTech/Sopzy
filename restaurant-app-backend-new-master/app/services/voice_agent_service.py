@@ -490,7 +490,7 @@ GREETING_PARTS: dict[str, dict[str, str]] = {
         "cta": " What would you like to order?",
     },
     "tamil": {
-        "welcome": "வணக்கம்! {tenant}-க்கு வாங்க!",
+        "welcome": "ஹாய்! நான் Sopzy ஓட voice assistant பேசுறேன். {tenant}-க்கு வந்ததுக்கு ரொம்ப thanks!",
         "count": " எங்ககிட்ட {count}-க்கும் மேல item இருக்கு.",
         "top": " இப்போ எங்க restaurant-ல இருக்குற signature dish சொல்றேன், உங்களுக்கு புடிச்சிருக்கான்னு பாருங்க: {items}.",
         "cta": " இதுல இருந்து என்ன order பண்றீங்க?",
