@@ -169,7 +169,9 @@ export function VoiceWidget({ store }: { store: Store }) {
     // Without this the widget assumes the voice server is wherever this page
     // came from -- which is Sopzy's frontend, and has no voice endpoint.
     script.setAttribute("data-ws-host", WS_HOST);
-    script.setAttribute("data-language", "en");
+    // Language is NOT forced here — the backend uses the tenant's Voice Config
+    // language (set in the voice-agent dashboard). Set data-language only to
+    // override that default.
     // Sopzy draws every control, so the widget must not draw any of its own.
     script.setAttribute("data-launcher", "none");
     script.setAttribute("data-ui", "none");

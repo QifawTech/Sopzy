@@ -13,10 +13,13 @@ Design rules that must not be relaxed:
 """
 
 import logging
+from datetime import timedelta
+from typing import Any
 
 from beanie import PydanticObjectId
 from fastapi import HTTPException
 
+from app.core.config import now_ist
 from app.models.database import (
     MenuCategory,
     MenuItem,
@@ -409,4 +412,151 @@ def payment_info(store: Store) -> dict:
         "instructions": (
             "Pay when you collect your order - cash, or scan our UPI QR at the counter."
         ),
+    }
+
+
+# --- Top selling items --------------------------------------------------------
+
+# Rolling window the agent speaks about. 30 days keeps the list current without
+# letting one old favourite dominate forever (owner's choice).
+TOP_SELLING_WINDOW_DAYS = 30
+# Clamp the caller's limit: 1..25. A bad value must never dump the whole menu.
+TOP_SELLING_MIN = 1
+TOP_SELLING_MAX = 25
+TOP_SELLING_DEFAULT = 5
+
+
+async def top_selling_items(store: Store, limit: int = TOP_SELLING_DEFAULT) -> list[str]:
+    """Best seller NAMES for ONE store over the last 30 days, ranked by quantity.
+
+    Same aggregation as the admin dashboard (dashboard_service.top_items_pipeline)
+    but scoped to this store and date-windowed. Like the dashboard it has no
+    order-status filter, so held/unpaid orders count too (AGENTS.md lesson 5).
+    """
+    if not isinstance(limit, int) or isinstance(limit, bool):
+        limit = TOP_SELLING_DEFAULT
+    limit = max(TOP_SELLING_MIN, min(limit, TOP_SELLING_MAX))
+
+    end_dt = now_ist()
+    start_dt = end_dt - timedelta(days=TOP_SELLING_WINDOW_DAYS)
+
+    pipeline: list[dict[str, Any]] = [
+        {
+            "$match": {
+                "store": store.id,
+                "created_at": {"$gte": start_dt, "$lte": end_dt},
+            }
+        },
+        {"$unwind": "$items"},
+        {
+            "$group": {
+                "_id": "$items.item_name",
+                "quantity_sold": {"$sum": "$items.quantity"},
+                "revenue": {"$sum": "$items.row_total"},
+            }
+        },
+        {"$sort": {"quantity_sold": -1}},
+        {"$limit": limit},
+    ]
+
+    collection: Any = Order.get_motor_collection()
+    rows = await collection.aggregate(pipeline).to_list(length=limit)
+    return [row["_id"] for row in rows]
+
+
+# --- Greeting -----------------------------------------------------------------
+
+# Menu size is rounded DOWN to the nearest 10 so the agent can say "over 40"
+# without ever overstating the count. Below this floor the count is not spoken
+# at all (see GREETING_MENU_FLOOR), because "over 0 dishes" would be absurd.
+GREETING_MENU_ROUND = 10
+GREETING_MENU_FLOOR = 10
+# How many best sellers the opening line names. Three is enough to sound rich
+# without turning the greeting into a list the caller has to sit through.
+GREETING_TOP_COUNT = 3
+
+# Per-language greeting wording. This lives HERE, in the restaurant's own API,
+# not in the voice platform -- every client owns the wording its callers hear,
+# so a future non-Sopzy client is never bound to phrasing baked into the agent.
+# Each language has four parts, assembled in order; {tenant} is the store name,
+# {count} the rounded menu size, {items} the comma-joined best sellers. The
+# "count" and "top" parts are included only when there is a real value for them.
+# Non-English wording below should be checked by a native speaker before go-live.
+GREETING_PARTS: dict[str, dict[str, str]] = {
+    "english": {
+        "welcome": "Welcome to {tenant}!",
+        "count": " We have over {count} dishes on our menu.",
+        "top": " Our most popular right now are {items}.",
+        "cta": " What would you like to order?",
+    },
+    "tamil": {
+        "welcome": "வணக்கம்! {tenant}-க்கு வாங்க!",
+        "count": " எங்ககிட்ட {count}-க்கும் மேல item இருக்கு.",
+        "top": " இப்போ எங்க restaurant-ல இருக்குற signature dish சொல்றேன், உங்களுக்கு புடிச்சிருக்கான்னு பாருங்க: {items}.",
+        "cta": " இதுல இருந்து என்ன order பண்றீங்க?",
+    },
+    "telugu": {
+        "welcome": "నమస్కారం! {tenant} కి స్వాగతం.",
+        "count": " మా దగ్గర {count}కి పైగా వంటకాలు ఉన్నాయి.",
+        "top": " ప్రస్తుతం ఎక్కువగా అమ్ముడవుతున్నవి: {items}.",
+        "cta": " మీరు ఏమి ఆర్డర్ చేయాలనుకుంటున్నారు?",
+    },
+    "kannada": {
+        "welcome": "ನಮಸ್ಕಾರ! {tenant} ಗೆ ಸ್ವಾಗತ.",
+        "count": " ನಮ್ಮಲ್ಲಿ {count}ಕ್ಕೂ ಹೆಚ್ಚು ಖಾದ್ಯಗಳಿವೆ.",
+        "top": " ಈಗ ಹೆಚ್ಚು ಮಾರಾಟವಾಗುತ್ತಿರುವವು: {items}.",
+        "cta": " ನೀವು ಏನು ಆರ್ಡರ್ ಮಾಡಲು ಬಯಸುತ್ತೀರಿ?",
+    },
+    "malayalam": {
+        "welcome": "നമസ്കാരം! {tenant} ലേക്ക് സ്വാഗതം.",
+        "count": " ഞങ്ങളുടെ പക്കൽ {count}ൽ അധികം വിഭവങ്ങൾ ഉണ്ട്.",
+        "top": " ഇപ്പോൾ ഏറ്റവും കൂടുതൽ വിറ്റഴിയുന്നവ: {items}.",
+        "cta": " നിങ്ങൾ എന്ത് ഓർഡർ ചെയ്യാൻ ആഗ്രഹിക്കുന്നു?",
+    },
+    "hindi": {
+        "welcome": "नमस्ते! {tenant} में आपका स्वागत है।",
+        "count": " हमारे पास {count} से अधिक व्यंजन हैं।",
+        "top": " अभी सबसे ज़्यादा बिकने वाले: {items}।",
+        "cta": " आप क्या ऑर्डर करना चाहेंगे?",
+    },
+}
+
+
+async def build_greeting(store: Store, lang: str = "english") -> dict:
+    """A ready-to-speak opening line for ONE store, in the requested language.
+
+    The voice platform passes the caller's language (``lang``) and speaks the
+    returned ``greeting`` verbatim -- it holds no wording of its own. Unknown or
+    unsupported languages fall back to English rather than failing.
+
+    Two guards keep the line honest:
+      * ``menu_count`` is rounded DOWN to the nearest 10 and dropped below
+        GREETING_MENU_FLOOR, so the count clause is spoken only for a menu big
+        enough to round to something ("over 40"), never "over 0".
+      * the best-sellers clause is spoken only when there are recent sales.
+
+    ``menu_count`` and ``top_selling`` are returned alongside the sentence for
+    any caller that wants the raw figures, but ``greeting`` is the main output.
+    """
+    menu = await get_menu(store)
+    top = await top_selling_items(store, GREETING_TOP_COUNT)
+
+    menu_count = (len(menu) // GREETING_MENU_ROUND) * GREETING_MENU_ROUND
+    if menu_count < GREETING_MENU_FLOOR:
+        menu_count = 0  # too small to speak -- see docstring
+
+    parts = GREETING_PARTS.get((lang or "english").strip().lower(), GREETING_PARTS["english"])
+    text = parts["welcome"].format(tenant=store.name)
+    if menu_count:
+        text += parts["count"].format(count=menu_count)
+    if top:
+        text += parts["top"].format(items=", ".join(top))
+    text += parts["cta"]
+
+    return {
+        "restaurant_name": store.name,
+        "language": (lang or "english").strip().lower(),
+        "menu_count": menu_count,
+        "top_selling": top,
+        "greeting": text,
     }

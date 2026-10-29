@@ -148,6 +148,33 @@ async def cancel_order(
     return {"success": True, **result}
 
 
+@router.get("/top-selling")
+@limiter.limit("60/minute")
+async def top_selling(
+    request: Request,
+    restaurantId: str | None = Query(None),  # noqa: N803 - the agent sends camelCase
+    limit: int = Query(5),
+) -> dict:
+    store = await voice_agent_service.resolve_store(restaurantId)
+    items = await voice_agent_service.top_selling_items(store, limit)
+    return {"success": True, "items": items}
+
+
+@router.get("/greeting")
+@limiter.limit("60/minute")
+async def greeting(
+    request: Request,
+    restaurantId: str | None = Query(None),  # noqa: N803 - the agent sends camelCase
+    lang: str = Query("english"),
+) -> dict:
+    # Fetched once at session start. Returns "greeting": a ready-to-speak opening
+    # line in the requested language (lang), which the voice agent speaks as-is.
+    # "restaurant_name", "menu_count" and "top_selling" are returned too for any
+    # caller that wants the raw figures. Unknown languages fall back to English.
+    store = await voice_agent_service.resolve_store(restaurantId)
+    return {"success": True, **await voice_agent_service.build_greeting(store, lang)}
+
+
 @router.get("/payment-info")
 @limiter.limit("60/minute")
 async def get_payment_info(
