@@ -29,9 +29,15 @@ class VoiceTokenDataSource {
 
   VoiceTokenDataSource({http.Client? client}) : _client = client ?? http.Client();
 
+  /// [language] is deliberately optional and normally left unset. The platform
+  /// treats an explicit value as an override that BEATS the tenant's configured
+  /// language, so hardcoding one here would silently ignore whatever the
+  /// restaurant picked in the dashboard's Voice Config tab. Omitting the field
+  /// lets the platform fall back to that setting, so changing the language
+  /// there takes effect without shipping a new build.
   Future<VoiceToken> fetchToken({
     required String slug,
-    String language = 'English',
+    String? language,
   }) async {
     final uri = Uri.parse('${VoiceConfig.httpBase}/api/v1/livekit/token');
 
@@ -47,7 +53,7 @@ class VoiceTokenDataSource {
             },
             body: jsonEncode({
               'participant_name': 'app-caller',
-              'language': language,
+              if (language != null && language.isNotEmpty) 'language': language,
               // Sent under both names: the platform prefers sub_tenant_id and
               // falls back to restaurant_id, and older builds only know the
               // latter. The web widget sends both for the same reason.

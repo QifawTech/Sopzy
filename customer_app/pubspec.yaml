@@ -56,6 +56,8 @@ dependencies:
   flutter_local_notifications: ^18.0.1
   livekit_client: ^2.13.1
   permission_handler: 12.0.0
+  # Plays the two short, silent avatar clips the voice agent uses as its face.
+  video_player: ^2.9.2
 
 dev_dependencies:
   flutter_test:
@@ -84,6 +86,9 @@ flutter:
     - assets/img.png
     - assets/sounds/scratch.wav
     - assets/sounds/win.wav
+    - assets/voice/listening.mp4
+    - assets/voice/speaking.mp4
+    - assets/voice/poster.webp
 
   # To add assets to your application, add an assets section, like this:
   # assets:

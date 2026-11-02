@@ -4,4 +4,9 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Debug builds only: the dev backend (:8000) and voice platform (:8001)
+         are served over plain http on the LAN, which Android blocks by default.
+         This file is not part of a release build, so the app customers install
+         keeps the secure default and still refuses cleartext. -->
+    <application android:usesCleartextTraffic="true" />
 </manifest>
