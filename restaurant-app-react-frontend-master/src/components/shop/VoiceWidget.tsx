@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, PhoneOff, X } from "lucide-react";
 import type { Store } from "@/types";
+import speakingClip from "@/assets/voice/speaking.mp4";
+import listeningClip from "@/assets/voice/listening.mp4";
+import avatarPoster from "@/assets/voice/poster.webp";
 
 // Voice agent widget for the scanner shop page. The widget itself is hosted by
 // the voice platform, not by us -- we only inject its <script> with this store's
@@ -53,43 +56,103 @@ declare global {
   }
 }
 
-// The restaurant's own logo is the agent's face. A generic robot would be one
-// more anonymous thing on the page; the logo is what the customer just walked
-// past on the signboard. Stores without one fall back to a mic.
-function StoreAvatar({
-  store,
-  size,
-  speaking,
-}: {
-  store: Store;
-  size: string;
-  speaking: boolean;
-}) {
-  const face = store.logo ? (
-    <img
-      src={store.logo}
-      alt=""
-      className={`${size} rounded-full border border-card-border bg-white object-cover`}
-    />
-  ) : (
-    <span className={`${size} grid place-items-center rounded-full bg-coral text-white`}>
-      <Mic size={18} />
-    </span>
+// One shared 3D assistant is the agent's face for every store -- a friendly
+// person the customer talks to, the same on every menu. She is two short,
+// silent, looping video clips sitting in a round frame: a calm clip that plays
+// the whole time, and a talking clip that fades in over it while she speaks.
+// Both are bundled, tiny (~80-120 KB) and muted, so there is no mid-call fetch
+// and mobile browsers allow them to autoplay. "mode" is the only input:
+//
+//   speaking   she is mid-sentence -- talking clip shows, coral ring behind her
+//   listening  the call is live and quiet -- the calm clip plays
+//   idle       connecting, or the pre-call card -- the calm clip plays
+//
+// The clips are on a plain white background, so the round frame is white to
+// match -- she sits in the white pill and card as a clean cut-out, no seam.
+type AvatarMode = "idle" | "listening" | "speaking";
+
+function VoiceAvatar({ size, mode }: { size: string; mode: AvatarMode }) {
+  const speaking = mode === "speaking";
+
+  // Customers who ask for reduced motion get the still poster, never autoplaying
+  // video. Read once: this only ever runs in the browser.
+  const [reduced] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
   );
+
+  // React does not reliably reflect the `muted` prop onto the element, and an
+  // unmuted autoplay is blocked on mobile -- so force it muted on mount.
+  const mute = (el: HTMLVideoElement | null) => {
+    if (el) el.muted = true;
+  };
+
+  const frame = `relative ${size} overflow-hidden rounded-full border border-card-border bg-white shadow-[0_8px_30px_rgba(0,0,0,0.12)]`;
+
+  const live = mode !== "idle";
 
   return (
     <span className="relative grid shrink-0 place-items-center">
-      {/* A ring that swells and fades out from behind the avatar, so the
-          customer can see the agent is mid-sentence without reading anything. */}
+      {/* A soft coral halo that breathes around her edge whenever the call is
+          live -- Siri/Alexa style -- so the boundary glows while she listens
+          and glows brighter and faster while she speaks. Reduced-motion users
+          get no glow: the animation carries the shadow, so switching it off
+          leaves the calm frame, which is the right fallback for them. */}
+      {live && (
+        <span
+          aria-hidden
+          className={`absolute ${size} rounded-full ${
+            speaking ? "animate-voice-glow-speaking" : "animate-voice-glow"
+          }`}
+        />
+      )}
+      {/* A ring that swells and fades from behind her, so the customer can see
+          she is mid-sentence without reading anything. */}
       {speaking && (
         <span
           aria-hidden
           className={`absolute ${size} animate-voice-ring rounded-full bg-coral`}
         />
       )}
-      <span className={`relative ${speaking ? "animate-voice-speak" : ""}`}>
-        {face}
-      </span>
+      {reduced ? (
+        <span className={frame}>
+          <img
+            src={avatarPoster}
+            alt=""
+            className="absolute inset-0 size-full object-cover"
+          />
+        </span>
+      ) : (
+        <span className={frame}>
+          {/* The calm clip plays underneath at all times; the talking clip
+              fades in over it when she speaks, so the switch has no cut. */}
+          <video
+            ref={mute}
+            src={listeningClip}
+            poster={avatarPoster}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            className="absolute inset-0 size-full object-cover"
+          />
+          <video
+            ref={mute}
+            src={speakingClip}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            aria-hidden
+            className={`absolute inset-0 size-full object-cover transition-opacity duration-300 ${
+              speaking ? "opacity-100" : "opacity-0"
+            }`}
+          />
+        </span>
+      )}
     </span>
   );
 }
@@ -256,16 +319,19 @@ export function VoiceWidget({ store }: { store: Store }) {
     };
   }, [showCard, handleDismiss]);
 
-  // While the agent is talking the menu stays in charge of the screen. All
-  // that sits on top is a bar thin enough to read past, carrying the one
-  // control the widget no longer draws.
+  // While the agent is talking the menu stays in charge of the screen. The
+  // avatar floats on her own above a small control pill, so she reads as the
+  // person the customer is talking to while the menu stays visible around her.
   if (call !== "idle") {
     const live = call === "live";
     return (
-      <div className="fixed inset-x-0 bottom-0 z-50 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <div className="mx-auto flex max-w-md items-center gap-3 rounded-full border border-card-border bg-white p-2 pl-3 shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
-          <StoreAvatar store={store} size="size-9" speaking={agentSpeaking} />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-navy">
+      <div className="fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-3 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <VoiceAvatar
+          size="size-40"
+          mode={!live ? "idle" : agentSpeaking ? "speaking" : "listening"}
+        />
+        <div className="flex items-center gap-3 rounded-full border border-card-border bg-white p-2 pl-4 shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
+          <span className="truncate text-sm font-medium text-navy">
             {!live ? "Connecting…" : agentSpeaking ? "Speaking…" : "Listening…"}
           </span>
           <button
@@ -309,7 +375,7 @@ export function VoiceWidget({ store }: { store: Store }) {
         {/* The avatar sits still here. Nothing is happening yet, and a
             bouncing face in front of an unread menu is just noise. */}
         <span className="relative mx-auto inline-block">
-          <StoreAvatar store={store} size="size-20" speaking={false} />
+          <VoiceAvatar size="size-20" mode="idle" />
           <span className="absolute right-0 bottom-0 grid size-7 place-items-center rounded-full border-2 border-white bg-coral text-white">
             <Mic size={14} />
           </span>

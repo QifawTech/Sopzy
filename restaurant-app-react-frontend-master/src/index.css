@@ -26,6 +26,11 @@
   --animate-voice-ring: voice-ring 1500ms ease-out infinite;
   --animate-voice-fade: voice-fade 180ms ease-out both;
   --animate-voice-pop: voice-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* Siri/Alexa-style boundary glow: a soft coral halo that breathes around the
+     avatar's edge while the call is live. Two faster, brighter variants layer a
+     stronger pulse on top while the agent is talking. */
+  --animate-voice-glow: voice-glow 2600ms ease-in-out infinite;
+  --animate-voice-glow-speaking: voice-glow-speaking 1400ms ease-in-out infinite;
 
   @keyframes voice-speak {
     0%,
@@ -34,6 +39,34 @@
     }
     50% {
       transform: scale(1.06);
+    }
+  }
+
+  @keyframes voice-glow {
+    0%,
+    100% {
+      box-shadow:
+        0 0 10px 2px rgba(247, 133, 26, 0.3),
+        0 0 22px 6px rgba(247, 133, 26, 0.16);
+    }
+    50% {
+      box-shadow:
+        0 0 18px 4px rgba(247, 133, 26, 0.45),
+        0 0 36px 10px rgba(247, 133, 26, 0.26);
+    }
+  }
+
+  @keyframes voice-glow-speaking {
+    0%,
+    100% {
+      box-shadow:
+        0 0 16px 4px rgba(247, 133, 26, 0.5),
+        0 0 34px 10px rgba(247, 133, 26, 0.3);
+    }
+    50% {
+      box-shadow:
+        0 0 28px 8px rgba(247, 133, 26, 0.75),
+        0 0 56px 18px rgba(247, 133, 26, 0.45);
     }
   }
 
@@ -67,7 +100,9 @@
   .animate-voice-speak,
   .animate-voice-ring,
   .animate-voice-fade,
-  .animate-voice-pop {
+  .animate-voice-pop,
+  .animate-voice-glow,
+  .animate-voice-glow-speaking {
     animation: none;
   }
 }
