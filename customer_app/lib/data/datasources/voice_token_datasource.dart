@@ -20,10 +20,19 @@ class VoiceTokenException implements Exception {
 
 /// Asks the voice platform (Voice-Agent-backend) for a LiveKit ticket.
 ///
-/// This is the one and only moment the app says which store the call is about.
-/// The slug travels with the call from here on: the platform records it, and
-/// its agent sends it to Sopzy as `?restaurantId=<slug>` on every menu, price
-/// and order lookup. The app never calls Sopzy's /voice-agent endpoints itself.
+/// This is the one and only moment the app says what the call is about.
+///
+/// With a [slug] it is an in-store call: the slug travels with the call, and
+/// the agent sends it to Sopzy as `?restaurantId=<slug>` on every menu, price
+/// and order lookup.
+///
+/// Without one it is a discovery call on the home screen, made with the
+/// separate discovery account. That account is single-tenant and REJECTS a slug
+/// with a 401, so none is sent. Instead [context] carries per-call values (the
+/// customer's name and location), which the platform hands to the agent's tools
+/// as `{context_<key>}` -- e.g. the dish search reads `{context_lat}`.
+///
+/// The app never calls Sopzy's /voice-agent endpoints itself.
 class VoiceTokenDataSource {
   final http.Client _client;
 
@@ -36,10 +45,12 @@ class VoiceTokenDataSource {
   /// lets the platform fall back to that setting, so changing the language
   /// there takes effect without shipping a new build.
   Future<VoiceToken> fetchToken({
-    required String slug,
+    String? slug,
     String? language,
+    Map<String, String>? context,
   }) async {
     final uri = Uri.parse('${VoiceConfig.httpBase}/api/v1/livekit/token');
+    final inStore = slug != null && slug.isNotEmpty;
 
     http.Response res;
     try {
@@ -48,8 +59,10 @@ class VoiceTokenDataSource {
             uri,
             headers: {
               'Content-Type': 'application/json',
-              'X-Tenant-ID': VoiceConfig.tenantId,
-              'X-API-Key': VoiceConfig.apiKey,
+              'X-Tenant-ID':
+                  inStore ? VoiceConfig.tenantId : VoiceConfig.discoveryTenantId,
+              'X-API-Key':
+                  inStore ? VoiceConfig.apiKey : VoiceConfig.discoveryApiKey,
             },
             body: jsonEncode({
               'participant_name': 'app-caller',
@@ -57,8 +70,9 @@ class VoiceTokenDataSource {
               // Sent under both names: the platform prefers sub_tenant_id and
               // falls back to restaurant_id, and older builds only know the
               // latter. The web widget sends both for the same reason.
-              'sub_tenant_id': slug,
-              'restaurant_id': slug,
+              if (inStore) 'sub_tenant_id': slug,
+              if (inStore) 'restaurant_id': slug,
+              if (context != null && context.isNotEmpty) 'context': context,
             }),
           )
           .timeout(const Duration(seconds: 20));

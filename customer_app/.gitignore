@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Real voice agent keys (sk_live_). Template with dummies is voice.env.
+voice.local.env
+voice.prod.env

@@ -12,6 +12,7 @@ import '../../domain/usecases/usecases.dart';
 import '../blocs/auth/auth_bloc.dart';
 import '../blocs/home/home_bloc.dart';
 import '../blocs/order/order_bloc.dart';
+import '../widgets/voice_agent_launcher.dart';
 import 'store_screen.dart';
 import 'hall_screen.dart';
 import 'search_screen.dart';
@@ -54,6 +55,8 @@ class _HomeShellState extends State<_HomeShell> {
   bool _catLoading = false;
   bool _extrasLoading = true;
   String _profileImage = '';
+  String _profileName = '';
+  String _profileId = '';
   List<String> _homeCategories = [];
   String _selectedCategory = 'All';
 
@@ -105,7 +108,13 @@ class _HomeShellState extends State<_HomeShell> {
       }).catchError((_) {}),
       sl<GetProfile>().call().then((profile) {
         if (!mounted) return;
-        setState(() => _profileImage = profile.profileImage ?? '');
+        setState(() {
+          _profileImage = profile.profileImage ?? '';
+          // The voice agent greets the customer with this.
+          _profileName = profile.name ?? '';
+          // ...and ranks the shops they hold a coupon for first with this.
+          _profileId = profile.id;
+        });
       }).catchError((_) {}),
     ]).then((_) {
       if (!mounted) return;
@@ -167,6 +176,15 @@ class _HomeShellState extends State<_HomeShell> {
           ],
         ),
       ),
+      // Home tab only. Switching tabs removes it, which ends any call -- the
+      // agent has nothing to say about orders or the account page.
+      floatingActionButton: _tabIndex == 0
+          ? VoiceAgentLauncher(
+              customerName: _profileName,
+              customerId: _profileId,
+              onOpenShop: (slug) => _openDiscoveredShop(context, slug),
+            )
+          : null,
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _tabIndex,
         onTap: (index) {
@@ -681,6 +699,48 @@ class _HomeShellState extends State<_HomeShell> {
                 : StoreScreen(store: found)),
       );
     }
+  }
+
+  /// Opens a shop the voice agent found, from its slug. The home feed already
+  /// holds most stores; one that is not in it (the feed is capped) is fetched by
+  /// searching its slug, which the store search matches on.
+  Future<void> _openDiscoveredShop(BuildContext context, String slug) async {
+    Store? match;
+    final state = context.read<HomeBloc>().state;
+    if (state is HomeLoaded) {
+      for (final s in state.stores) {
+        if (s.storeId == slug) {
+          match = s;
+          break;
+        }
+      }
+    }
+    if (match == null) {
+      try {
+        for (final s in await sl<SearchStores>().call(slug)) {
+          if (s.storeId == slug) {
+            match = s;
+            break;
+          }
+        }
+      } catch (_) {
+        // Falls through to the message below.
+      }
+    }
+    if (!context.mounted) return;
+    if (match == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open that shop.')),
+      );
+      return;
+    }
+    final found = match;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+          builder: (_) => found.type == 'food_court'
+              ? HallScreen(hall: found)
+              : StoreScreen(store: found)),
+    );
   }
 }
 
