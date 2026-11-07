@@ -183,3 +183,42 @@ async def get_payment_info(
 ) -> dict:
     store = await voice_agent_service.resolve_store(restaurantId)
     return {"success": True, **voice_agent_service.payment_info(store)}
+
+
+# --- Discovery (outside-the-store "Sopzy Discovery" agent) --------------------
+# These two are the ONLY /voice-agent routes that are not scoped to one store:
+# they span every visible store to answer "who near me sells this dish". lat/lng
+# are typed as plain strings (not float) on purpose -- they come from the phone
+# via the voice platform's context bag and may be absent or junk; the service
+# sanitises them and simply drops distance sorting rather than returning 422.
+
+
+@router.get("/discover/dish")
+@limiter.limit("120/minute")
+async def discover_dish(
+    request: Request,
+    q: str = Query(..., description="The dish the customer asked for"),
+    lat: str | None = Query(None),
+    lng: str | None = Query(None),
+    limit: int = Query(5, ge=1, le=10),
+    customer: str | None = Query(
+        None, description="Customer id, to rank their coupon stores first"
+    ),
+) -> dict:
+    # `customer` is typed as a plain string for the same reason lat/lng are: it
+    # arrives from the phone via the platform's context bag and may be absent or
+    # junk. The service treats anything that is not a real id as "no coupons"
+    # rather than returning 422.
+    return await voice_agent_service.discover_dish(q, lat, lng, limit, customer)
+
+
+@router.get("/discover/greeting")
+@limiter.limit("120/minute")
+async def discover_greeting(
+    request: Request,
+    name: str | None = Query(None),
+    lang: str = Query("english"),
+) -> dict:
+    # Fetched once at connect by the discovery agent and spoken verbatim. No
+    # store, no DB -- just the opening line in the requested language.
+    return {"success": True, **await voice_agent_service.discover_greeting(name, lang)}

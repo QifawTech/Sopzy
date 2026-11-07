@@ -13,7 +13,7 @@ Design rules that must not be relaxed:
 """
 
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from beanie import PydanticObjectId
@@ -21,6 +21,7 @@ from fastapi import HTTPException
 
 from app.core.config import now_ist
 from app.models.database import (
+    Coupon,
     MenuCategory,
     MenuItem,
     Order,
@@ -560,3 +561,396 @@ async def build_greeting(store: Store, lang: str = "english") -> dict:
         "top_selling": top,
         "greeting": text,
     }
+
+
+# --- Discovery (cross-store "find a dish near me") ----------------------------
+#
+# Used by the outside-the-store voice agent ("Sopzy Discovery" tenant), NOT by
+# the in-store ordering agent. These functions span ALL visible stores, whereas
+# everything above is scoped to one resolved Store. See VOICE_DISCOVERY_PLAN.md.
+
+DISCOVER_DEFAULT_LIMIT = 5
+DISCOVER_MAX_LIMIT = 10
+# Distance bands (km): a nearer band always beats a farther one; popularity and
+# price only break ties WITHIN a band. A store with no usable coordinates (or
+# when the caller sent no location) lands in the farthest band, so it is still
+# returned, just after every store we could place on the map.
+DISCOVER_NEAR_KM = 2.0
+DISCOVER_MID_KM = 5.0
+DISCOVER_UNKNOWN_BAND = 3
+# Serviceability gate: the farthest a store can be and still count as food the
+# customer could actually get. Beyond this it is DROPPED, not ranked low --
+# the bands have no upper bound, so without this a store in another city sits
+# in the same "far" band as one 6 km away and can outrank it on popularity
+# (a Chennai store really did surface 4th for a caller in Madurai).
+#
+# 10 km is deliberately looser than the 4-5 km the big delivery apps gate at:
+# Sopzy's stores are still sparse, and an empty answer is worse for the caller
+# than a slightly far one. Tighten it as coverage grows -- it is one number.
+# Straight-line (see _haversine_km), so the real road distance is always a bit
+# MORE than this; that makes the gate conservative, which is the safe direction.
+DISCOVER_MAX_KM = 10.0
+# Popularity window, matching top_selling_items / the admin dashboard.
+DISCOVER_WINDOW_DAYS = 30
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Great-circle distance in km between two lat/lng points."""
+    from math import asin, cos, radians, sin, sqrt
+
+    earth_km = 6371.0
+    d_lat = radians(lat2 - lat1)
+    d_lng = radians(lng2 - lng1)
+    a = (
+        sin(d_lat / 2) ** 2
+        + cos(radians(lat1)) * cos(radians(lat2)) * sin(d_lng / 2) ** 2
+    )
+    return 2 * earth_km * asin(sqrt(a))
+
+
+def _clean_coord(lat: Any, lng: Any) -> tuple[float | None, float | None]:
+    """Parse and sanity-check a caller-supplied coordinate pair.
+
+    The values arrive from the phone via the voice platform's context bag and
+    are untrusted: anything that is not a real on-Earth coordinate becomes
+    (None, None), which simply turns distance sorting off for this call rather
+    than raising. Bad GPS must never crash a lookup.
+    """
+    try:
+        lat_f = float(lat)
+        lng_f = float(lng)
+    except (TypeError, ValueError):
+        return None, None
+    if not (-90.0 <= lat_f <= 90.0 and -180.0 <= lng_f <= 180.0):
+        return None, None
+    return lat_f, lng_f
+
+
+async def _dish_order_counts(wanted: str) -> dict[PydanticObjectId, int]:
+    """Orders per store, in the last 30 days, that contained the dish.
+
+    "Popularity" for the ranking. Counts ORDERS (not units), matched case-
+    insensitively against items.item_name. Like top_selling_items it has no
+    order-status filter, so held/unpaid orders count too (AGENTS.md lesson 5).
+    """
+    import re
+
+    end_dt = now_ist()
+    start_dt = end_dt - timedelta(days=DISCOVER_WINDOW_DAYS)
+    pattern = re.escape(wanted)
+
+    pipeline: list[dict[str, Any]] = [
+        {
+            "$match": {
+                "created_at": {"$gte": start_dt, "$lte": end_dt},
+                "items.item_name": {"$regex": pattern, "$options": "i"},
+            }
+        },
+        {"$group": {"_id": "$store", "order_count": {"$sum": 1}}},
+    ]
+    collection: Any = Order.get_motor_collection()
+    rows = await collection.aggregate(pipeline).to_list(length=None)
+    return {row["_id"]: row["order_count"] for row in rows}
+
+
+async def _customer_perks(customer_id: Any) -> dict[PydanticObjectId, dict]:
+    """This customer's usable coupons, grouped by the store that funds them.
+
+    Returns {store_oid: {"meal": <rupees or 0>, "delivery": bool, "rank": int}}.
+    Only `unused` coupons that have not passed their expiry count; an expired
+    row is skipped but NOT rewritten here, because discovery is a read path and
+    must not mutate a coupon as a side effect of someone naming a dish
+    (coupon_service.my_coupons owns that transition).
+
+    `rank` drives the ordering: a meal coupon (real money, Rs 200) outranks a
+    free-delivery one, and holding both outranks either alone. A bad or absent
+    customer id is not an error -- it simply means no perks, so a caller that
+    sent nothing gets exactly today's behaviour.
+    """
+    if not customer_id or not PydanticObjectId.is_valid(str(customer_id)):
+        return {}
+
+    coupons = await Coupon.find(
+        Coupon.customer == PydanticObjectId(str(customer_id)),
+        Coupon.status == "unused",
+    ).to_list()
+
+    now = datetime.now(UTC)
+    perks: dict[PydanticObjectId, dict] = {}
+    for coupon in coupons:
+        if coupon.store is None:
+            continue
+        expires = _aware_dt(coupon.expires_at)
+        if expires is not None and expires < now:
+            continue
+        entry = perks.setdefault(coupon.store, {"meal": 0.0, "delivery": False})
+        if coupon.kind == "meal":
+            # Keep the best meal coupon if a store somehow funded more than one.
+            entry["meal"] = max(entry["meal"], float(coupon.value or 0.0))
+        elif coupon.kind == "delivery":
+            entry["delivery"] = True
+
+    for entry in perks.values():
+        entry["rank"] = (2 if entry["meal"] else 0) + (1 if entry["delivery"] else 0)
+    return perks
+
+
+def _aware_dt(value: datetime | None) -> datetime | None:
+    """Mongo hands back naive datetimes; treat them as UTC so compares are safe.
+
+    Same rule as wallet_service._aware, repeated rather than imported to keep
+    this module free of a wallet dependency it otherwise has no use for.
+    """
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+def _perk_phrase(entry: dict | None) -> str:
+    """The coupon clause for one shop, in plain English, or "" for no coupon.
+
+    Plain words and plain digits on purpose: the agent translates this line into
+    the caller's language, and the rupee figure is the part it must not invent.
+    """
+    if not entry:
+        return ""
+    bits: list[str] = []
+    if entry.get("meal"):
+        bits.append(f"a Rs {_money(entry['meal'])} food coupon")
+    if entry.get("delivery"):
+        bits.append("a free delivery coupon")
+    return " and ".join(bits)
+
+
+async def discover_dish(
+    dish: str,
+    lat: Any = None,
+    lng: Any = None,
+    limit: int = DISCOVER_DEFAULT_LIMIT,
+    customer: Any = None,
+) -> dict:
+    """Visible stores that sell a dish, the caller's coupon stores first.
+
+    Matching is SUBSTRING and case-insensitive (so "biriyani" finds "Chicken
+    Biriyani") -- the opposite of the strict exact-match used for ordering,
+    because here we are browsing, not pricing an order line. Visibility reuses
+    the customer app's own rules so discovery can never surface a store the app
+    itself hides.
+
+    `customer` is optional and is this customer's id, forwarded by the voice
+    platform from the per-call context bag. Given one, a store where they hold
+    an unused coupon is ranked ABOVE every store where they do not, even a much
+    nearer one (owner's call), and the coupon is named in `summary` so the agent
+    says it out loud. Sent nothing, this behaves exactly as it did before.
+    """
+    # Canonical app-visibility rules; one source of truth, imported locally to
+    # avoid an api<-service import cycle at module load (customer.py does the
+    # same with order_service).
+    from app.api.v1.customer import _in_app, _is_counter
+
+    wanted = _normalize(dish)
+    if not wanted:
+        raise HTTPException(status_code=400, detail="A dish name is required.")
+
+    if not isinstance(limit, int) or isinstance(limit, bool):
+        limit = DISCOVER_DEFAULT_LIMIT
+    limit = max(1, min(limit, DISCOVER_MAX_LIMIT))
+
+    lat_f, lng_f = _clean_coord(lat, lng)
+
+    # Active items whose name contains the dish.
+    items = await MenuItem.find(MenuItem.status == True).to_list()  # noqa: E712
+    matched = [
+        i for i in items if i.store is not None and wanted in _normalize(i.name)
+    ]
+    if not matched:
+        return {
+            "dish": dish,
+            "found": 0,
+            "shops": [],
+            "summary": _dish_summary(dish, []),
+        }
+
+    store_ids = {i.store for i in matched}
+    fetched = await Store.find({"_id": {"$in": list(store_ids)}}).to_list()
+    stores = {s.id: s for s in fetched}
+
+    popularity = await _dish_order_counts(wanted)
+    perks = await _customer_perks(customer)
+
+    shops: list[dict] = []
+    for sid in store_ids:
+        store = stores.get(sid)
+        if store is None or store.status is False:
+            continue
+        if not _in_app(store) or _is_counter(store):
+            continue
+
+        its = [i for i in matched if i.store == sid]
+        cheapest = min(i.price for i in its)
+
+        distance = None
+        if lat_f is not None and store.lat is not None and store.lng is not None:
+            distance = round(_haversine_km(lat_f, lng_f, store.lat, store.lng), 1)
+
+        # Stage 1, the serviceability gate: too far is not "ranked last", it is
+        # not an option. Dropping it here is what keeps the ranking below from
+        # ever having to weigh a store in another city.
+        #
+        # A store whose distance we could not work out (the caller sent no
+        # location, or the store has no coordinates) is KEPT on purpose: we
+        # cannot show it is too far, and silently hiding a store because its
+        # owner never set a pin would lose them real orders. Those already sort
+        # last via _distance_key.
+        if distance is not None and distance > DISCOVER_MAX_KM:
+            continue
+
+        perk = perks.get(sid)
+        shops.append(
+            {
+                "store_id": store.store_id,
+                "name": store.name,
+                "distance_km": distance,
+                "order_count": popularity.get(sid, 0),
+                "cheapest": cheapest,
+                "items": sorted(i.name for i in its),
+                # "" when this customer holds no coupon here. The app reads
+                # these three to badge the shop card; the agent speaks `perk`.
+                "perk": _perk_phrase(perk),
+                "meal_coupon": float(perk["meal"]) if perk else 0.0,
+                "delivery_coupon": bool(perk["delivery"]) if perk else False,
+            }
+        )
+
+    def _distance_key(distance: float | None) -> float:
+        # Unknown distance sorts last, exactly as DISCOVER_UNKNOWN_BAND did.
+        return float("inf") if distance is None else distance
+
+    # coupon desc -> distance asc (nearest first) -> popularity desc -> cheapest asc.
+    #
+    # The coupon outranks DISTANCE here, which is a deliberate reversal of the
+    # old "a nearer store always beats a farther one": a store the customer holds
+    # a coupon for is surfaced first even when a closer store also sells the
+    # dish (owner's decision). Both coupons beat a meal coupon alone, which
+    # beats free delivery alone -- see _customer_perks for the rank. Among
+    # stores with the same perk rank the previous order is untouched, so with no
+    # customer (every rank 0) this sorts exactly as it always did.
+    def _rank_of(shop: dict) -> int:
+        meal = shop.get("meal_coupon") or 0
+        delivery = shop.get("delivery_coupon") or False
+        return (2 if meal else 0) + (1 if delivery else 0)
+
+    shops.sort(
+        key=lambda s: (
+            -_rank_of(s),
+            _distance_key(s["distance_km"]),
+            -s["order_count"],
+            s["cheapest"],
+        )
+    )
+
+    top = shops[:limit]
+    return {
+        "dish": dish,
+        "found": len(shops),
+        "shops": top,
+        "summary": _dish_summary(dish, top),
+    }
+
+
+def _dish_summary(dish: str, shops: list[dict]) -> str:
+    """One speakable line naming the shops, for the agent to read out.
+
+    The voice platform only reads a list's LENGTH when a tool has no
+    success_template ("2 shops"), which told the agent nothing it could say.
+    This endpoint therefore returns the sentence itself and the tool's
+    success_template is just "{summary}".
+
+    Deliberately plain English and plain digits: the agent translates it into
+    the caller's language, and the numbers are what must not be invented.
+    """
+    if not shops:
+        return f"No shop near the customer sells {dish}."
+
+    parts: list[str] = []
+    for shop in shops:
+        bits = [shop["name"]]
+        if shop["distance_km"] is not None:
+            bits.append(f"{shop['distance_km']} km away")
+        if shop["cheapest"]:
+            bits.append(f"cheapest {_money(shop['cheapest'])} rupees")
+        if shop.get("perk"):
+            bits.append(f"and the customer has {shop['perk']} to use there")
+        parts.append(", ".join(bits))
+
+    one = len(shops) == 1
+    noun, verb = ("shop", "sells") if one else ("shops", "sell")
+    # The ordering claim has to match the order actually used, and now it does:
+    # the sort is distance ascending, so "nearest first" is literally true.
+    # Popularity and price survive only as tie-breaks and decide nothing unless
+    # two shops sit at the same distance, or no location was sent and every
+    # distance is unknown. With a coupon in play the stores really are
+    # offers-first, so that case says so -- see the sort in discover_dish.
+    if one:
+        order = ""
+    elif any(s.get("perk") for s in shops):
+        order = ", your offers first"
+    else:
+        order = ", nearest first"
+    return (
+        f"{len(shops)} {noun} near the customer {verb} {dish}{order}: "
+        + "; ".join(parts)
+        + "."
+    )
+
+
+def _money(value: float) -> str:
+    """150.0 -> '150'; 150.5 -> '150.50'. Avoids the agent saying 'point zero'."""
+    return str(int(value)) if float(value).is_integer() else f"{value:.2f}"
+
+
+# The outside-the-store opening line. Kept here (not in the voice platform) for
+# the same reason build_greeting is: the client owns the wording its callers
+# hear. Two variants per language -- with the caller's name and without.
+DISCOVER_GREETING_PARTS: dict[str, dict[str, str]] = {
+    "english": {
+        "named": "Hello {name}! What would you like to eat today?",
+        "plain": "Hello! What would you like to eat today?",
+    },
+    "tamil": {
+        "named": "ஹாய் {name}! நான் Sopzy voice assistant. இன்னிக்கி என்ன சாப்பிடலாம்னு இருக்கீங்க? என்ன dish-னு மட்டும் சொல்லுங்க, நான் best shops-ஆ recommend பண்றேன்.",
+        "plain": "ஹாய்! நான் Sopzy voice assistant. இன்னிக்கி என்ன சாப்பிடலாம்னு இருக்கீங்க? என்ன dish-னு மட்டும் சொல்லுங்க, நான் best shops-ஆ recommend பண்றேன்.",
+    },
+    "telugu": {
+        "named": "నమస్కారం {name}! ఈ రోజు ఏమి తినాలనుకుంటున్నారు?",
+        "plain": "నమస్కారం! ఈ రోజు ఏమి తినాలనుకుంటున్నారు?",
+    },
+    "kannada": {
+        "named": "ನಮಸ್ಕಾರ {name}! ಇಂದು ಏನು ತಿನ್ನಲು ಇಷ್ಟಪಡುತ್ತೀರಿ?",
+        "plain": "ನಮಸ್ಕಾರ! ಇಂದು ಏನು ತಿನ್ನಲು ಇಷ್ಟಪಡುತ್ತೀರಿ?",
+    },
+    "malayalam": {
+        "named": "നമസ്കാരം {name}! ഇന്ന് എന്ത് കഴിക്കാനാണ് ആഗ്രഹം?",
+        "plain": "നമസ്കാരം! ഇന്ന് എന്ത് കഴിക്കാനാണ് ആഗ്രഹം?",
+    },
+    "hindi": {
+        "named": "नमस्ते {name}! आज आप क्या खाना चाहेंगे?",
+        "plain": "नमस्ते! आज आप क्या खाना चाहेंगे?",
+    },
+}
+
+
+async def discover_greeting(name: str | None = None, lang: str = "english") -> dict:
+    """A ready-to-speak opening line for the discovery agent, in `lang`.
+
+    No DB access, so it never fails: the voice platform fetches this once at
+    connect and speaks `greeting` verbatim. Falls back to English for an
+    unknown language and to the nameless variant when no name was sent.
+    """
+    lang_key = (lang or "english").strip().lower()
+    parts = DISCOVER_GREETING_PARTS.get(lang_key, DISCOVER_GREETING_PARTS["english"])
+
+    clean_name = (name or "").strip()
+    text = parts["named"].format(name=clean_name) if clean_name else parts["plain"]
+
+    return {"language": lang_key, "greeting": text}
