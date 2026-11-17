@@ -1,8 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/image_upload.dart';
 import '../../data/datasources/datasource.dart';
 import '../../data/models/models.dart';
 import '../../injection.dart';
@@ -21,7 +20,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _vehicleCtrl;
   String? _vehicleType;
-  String? _pickedImageBase64;
+  String? _profileImageUrl;
   bool _saving = false;
 
   @override
@@ -41,26 +40,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.dispose();
   }
 
-  ImageProvider? _previewImage() {
-    final preview = _pickedImageBase64 ?? widget.profile.profileImage;
-    if (preview == null || preview.isEmpty) return null;
-    try {
-      if (preview.startsWith('data:image')) {
-        return MemoryImage(base64Decode(preview.split(',').last));
-      }
-      return NetworkImage(preview);
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<void> _pickImage() async {
     final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 512, imageQuality: 70);
     if (file == null) return;
     final bytes = await file.readAsBytes();
-    setState(() {
-      _pickedImageBase64 = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-    });
+    setState(() => _saving = true);
+    try {
+      final url = await ImageUploader.uploadImage(bytes, file.name);
+      if (url != null) {
+        setState(() => _profileImageUrl = url);
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _saving = false);
   }
 
   Future<void> _save() async {
@@ -75,7 +66,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         phone: _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
         vehicleType: _vehicleType,
         vehicleName: _vehicleCtrl.text.trim().isEmpty ? null : _vehicleCtrl.text.trim(),
-        profileImage: _pickedImageBase64,
+        profileImage: _profileImageUrl,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile updated')));
@@ -89,9 +80,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  Widget _buildAvatar() {
+    final url = _profileImageUrl ?? widget.profile.profileImage;
+    return ClipOval(
+      child: Container(
+        width: 96,
+        height: 96,
+        color: AppColors.mutedBg,
+        child: url == null
+            ? const Icon(Icons.person, size: 48, color: AppColors.coral)
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(Icons.person, size: 48, color: AppColors.coral),
+              ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final img = _previewImage();
     return Scaffold(
       appBar: AppBar(title: const Text('Edit Profile')),
       body: ListView(
@@ -100,16 +108,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           Center(
             child: Stack(
               children: [
-                ClipOval(
-                  child: Container(
-                    width: 96,
-                    height: 96,
-                    color: AppColors.mutedBg,
-                    child: img == null
-                        ? const Icon(Icons.person, size: 48, color: AppColors.coral)
-                        : Image(image: img, fit: BoxFit.fitHeight, alignment: Alignment.center),
-                  ),
-                ),
+                _buildAvatar(),
                 Positioned(
                   bottom: 0,
                   right: 0,
@@ -125,10 +124,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               ],
             ),
           ),
-          if (_pickedImageBase64?.isNotEmpty == true)
+          if (_profileImageUrl?.isNotEmpty == true)
             Center(
               child: TextButton(
-                onPressed: () => setState(() => _pickedImageBase64 = ''),
+                onPressed: () => setState(() => _profileImageUrl = null),
                 child: const Text('Remove photo'),
               ),
             ),

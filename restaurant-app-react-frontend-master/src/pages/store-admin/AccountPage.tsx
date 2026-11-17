@@ -44,6 +44,18 @@ import type { Store, PaymentConfigUpdate, StoreSubscriptionResponse } from "@/ty
 
 const EDITABLE_KEYS = new Set(["name", "phone", "gstin", "address"]);
 
+const CHARGE_STORE_TYPES = new Set([
+  "theatre",
+  "restaurant",
+  "cafe",
+  "tea_shop",
+  "food_court",
+]);
+
+function canConfigureCharges(store: Store): boolean {
+  return !store.food_court_id && CHARGE_STORE_TYPES.has(store.type);
+}
+
 type Tab = "profile" | "charges" | "payment" | "subscription" | "printer" | "location";
 
 const DEFAULT_PAYMENT_CONFIG: PaymentConfigUpdate = {
@@ -239,12 +251,13 @@ export default function AccountPage() {
       if (editData.logo !== store.logo) {
         payload.logo = editData.logo;
       }
-      if (store.type === "theatre" || store.type === "restaurant") {
+      if (canConfigureCharges(store)) {
         payload.delivery_fee_enabled = !!editData.delivery_fee_enabled;
         payload.delivery_fee = Number(editData.delivery_fee) || 0;
         payload.gst_enabled = !!editData.gst_enabled;
         payload.gst_percent = Number(editData.gst_percent) || 0;
         payload.gst_inclusive = !!editData.gst_inclusive;
+        payload.gst_exempt = !!editData.gst_exempt;
       }
       await storeApi.update(storeId, payload);
       const refreshed = await storeApi.getByIdAdmin(storeId);
@@ -286,14 +299,14 @@ export default function AccountPage() {
     return <div className="text-center py-12 text-subtle">Store not found</div>;
   }
 
-  // Charges tab (GST + delivery fee) applies to theatre and restaurant stores. The
-  // delivery-fee wording differs: theatre = "Deliver to Seat", restaurant = "Delivery".
-  const isRestaurant = store.type === "restaurant";
-  const showCharges = store.type === "theatre" || isRestaurant;
-  const deliveryFeeTitle = isRestaurant ? "Enable delivery charge" : "Enable deliver-to-seat charge";
-  const deliveryFeeHint = isRestaurant
-    ? "Added only when the customer chooses “Delivery”."
-    : "Added only when the customer chooses “Deliver to Seat”.";
+  // Charges tab (GST + delivery fee) applies to every store type except
+  // food-court counters. Theatre keeps the deliver-to-seat wording.
+  const showCharges = canConfigureCharges(store);
+  const isTheatre = store.type === "theatre";
+  const deliveryFeeTitle = isTheatre ? "Enable deliver-to-seat charge" : "Enable delivery charge";
+  const deliveryFeeHint = isTheatre
+    ? "Added only when the customer chooses “Deliver to Seat”."
+    : "Added only when the customer chooses “Delivery”.";
 
   return (
     <div className="mx-auto space-y-6">
@@ -440,6 +453,31 @@ export default function AccountPage() {
                 className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${((store?.show_in_app ?? (store?.type === "restaurant" || store?.type === "cafe")) ?? false) ? "bg-coral" : "bg-gray-300"}`}
               >
                 <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transform transition-transform translate-y-0.5 ${((store?.show_in_app ?? (store?.type === "restaurant" || store?.type === "cafe")) ?? false) ? "translate-x-5" : "translate-x-0.5"}`} />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-xl bg-muted-bg border border-card-border flex items-center gap-3">
+              <div className="flex-1">
+                <p className="text-sm font-bold text-heading">Pure veg store</p>
+                <p className="text-xs text-subtle mt-0.5">ON = Pure Veg badge on the app home card.</p>
+              </div>
+              <button
+                onClick={async () => {
+                  if (!storeId) return;
+                  try {
+                    const next = !(store?.pure_veg ?? false);
+                    await storeApi.update(storeId, { pure_veg: next });
+                    const refreshed = await storeApi.getByIdAdmin(storeId);
+                    setStore(refreshed);
+                    try { localStorage.setItem("store", JSON.stringify(refreshed)); } catch { /* ignore */ }
+                    toast.success(next ? "Pure Veg ON" : "Pure Veg OFF");
+                  } catch {
+                    toast.error("Save failed");
+                  }
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${store?.pure_veg ? "bg-green-600" : "bg-gray-300"}`}
+              >
+                <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transform transition-transform translate-y-0.5 ${store?.pure_veg ? "translate-x-5" : "translate-x-0.5"}`} />
               </button>
             </div>
 
@@ -592,13 +630,22 @@ export default function AccountPage() {
                 <div>
                   <label className="text-sm font-medium text-heading mb-1.5 block">GST Type</label>
                   <select
-                    value={editData.gst_inclusive ? "inclusive" : "exclusive"}
-                    onChange={(e) => setEditData((p) => ({ ...p, gst_inclusive: e.target.value === "inclusive" }))}
+                    value={editData.gst_exempt ? "exempt" : editData.gst_inclusive ? "inclusive" : "exclusive"}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setEditData((p) => ({
+                        ...p,
+                        gst_exempt: value === "exempt",
+                        gst_inclusive: value === "inclusive",
+                        gst_percent: value === "exempt" ? 0 : p.gst_percent,
+                      }));
+                    }}
                     disabled={!editData.gst_enabled}
                     className="w-full px-3 py-2.5 text-sm rounded-lg border border-card-border text-heading disabled:bg-muted-bg disabled:text-subtle"
                   >
                     <option value="exclusive">Exclusive</option>
                     <option value="inclusive">Inclusive</option>
+                    <option value="exempt">Exempt</option>
                   </select>
                 </div>
                 <div>
@@ -610,16 +657,18 @@ export default function AccountPage() {
                     step="0.01"
                     value={editData.gst_percent ?? ""}
                     onChange={(e) => setEditData((p) => ({ ...p, gst_percent: e.target.value === "" ? 0 : Number(e.target.value) }))}
-                    disabled={!editData.gst_enabled}
+                    disabled={!editData.gst_enabled || !!editData.gst_exempt}
                     placeholder="0"
                     className="w-full px-3 py-2.5 text-sm rounded-lg border border-card-border text-heading disabled:bg-muted-bg disabled:text-subtle"
                   />
                 </div>
               </div>
               <p className="text-xs text-subtle mt-1.5">
-                {editData.gst_inclusive
-                  ? "Prices already include GST — it will be split out on the order, and the customer pays the listed price."
-                  : "GST is added on top of the items subtotal at checkout."}
+                {editData.gst_exempt
+                  ? "GST is exempt on this store. Sales are reported as exempt supplies with no CGST/SGST."
+                  : editData.gst_inclusive
+                    ? "Prices already include GST — it will be split out on the order, and the customer pays the listed price."
+                    : "GST is added on top of the items subtotal at checkout."}
               </p>
             </div>
 

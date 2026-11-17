@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+import asyncio
 import math
 import random
 
@@ -31,6 +32,7 @@ from app.models.schemas import (
     RestaurantCollectPaymentRequest,
     WebSocketEvent,
 )
+from app.services.route_service import point_eta
 from app.services.ws_connection_manager import manager
 
 THEATRE_STORE_TYPE = "theatre"
@@ -44,6 +46,7 @@ class StoreChargeConfig(BaseModel):
     gst_enabled: bool
     gst_percent: float
     gst_inclusive: bool = False
+    gst_exempt: bool = False
 
 
 class OrderCharges(BaseModel):
@@ -52,6 +55,11 @@ class OrderCharges(BaseModel):
     gst_percent: float
     gst_amount: float
     gst_inclusive: bool
+    gst_exempt: bool = False
+    taxable_value: float = 0.0
+    cgst_amount: float = 0.0
+    sgst_amount: float = 0.0
+    exempt_amount: float = 0.0
     order_total: float
 
 
@@ -69,20 +77,37 @@ def compute_order_charges(
     ):
         delivery_fee = config.delivery_fee
 
-    gst_percent = config.gst_percent if config.gst_enabled else 0.0
-    if config.gst_inclusive:
+    gst_exempt = bool(config.gst_enabled and config.gst_exempt)
+    gst_percent = 0.0 if (not config.gst_enabled or gst_exempt) else config.gst_percent
+    if gst_exempt:
+        gst_amount = 0.0
+        taxable_value = 0.0
+        exempt_amount = round(subtotal, 2)
+        order_total = round(subtotal + delivery_fee, 2)
+    elif config.gst_inclusive:
         gst_amount = round(subtotal - subtotal / (1 + gst_percent / 100), 2)
+        taxable_value = round(subtotal - gst_amount, 2)
+        exempt_amount = 0.0
         order_total = round(subtotal + delivery_fee, 2)
     else:
         gst_amount = round(subtotal * gst_percent / 100, 2)
+        taxable_value = round(subtotal, 2)
+        exempt_amount = 0.0
         order_total = round(subtotal + delivery_fee + gst_amount, 2)
+    cgst_amount = round(gst_amount / 2, 2)
+    sgst_amount = round(gst_amount - cgst_amount, 2)
 
     return OrderCharges(
         subtotal=subtotal,
         delivery_fee=delivery_fee,
         gst_percent=gst_percent,
         gst_amount=gst_amount,
-        gst_inclusive=config.gst_inclusive,
+        gst_inclusive=config.gst_inclusive and not gst_exempt,
+        gst_exempt=gst_exempt,
+        taxable_value=taxable_value,
+        cgst_amount=cgst_amount,
+        sgst_amount=sgst_amount,
+        exempt_amount=exempt_amount,
         order_total=order_total,
     )
 
@@ -116,7 +141,7 @@ def validate_theatre_service(
 def validate_restaurant_service(
     store_type: str, restaurant_service: RestaurantService | None
 ) -> None:
-    if store_type == "cafe":
+    if store_type in ("cafe", "tea_shop", "food_court"):
         return
     if store_type != RESTAURANT_STORE_TYPE:
         if restaurant_service is not None:
@@ -202,6 +227,10 @@ async def create_order(data: Order) -> Order:
     store = await Store.find_one(Store.id == data.store)
     if not store:
         raise HTTPException(status_code=404, detail="Store not found")
+    if not store.pos_enabled:
+        raise HTTPException(
+            status_code=403, detail="POS ordering is disabled for this store"
+        )
 
     validate_theatre_service(store.type, data.theatre_service)
     validate_restaurant_service(store.type, data.restaurant_service)
@@ -219,6 +248,11 @@ async def create_order(data: Order) -> Order:
     data.gst_percent = charges.gst_percent
     data.gst_amount = charges.gst_amount
     data.gst_inclusive = charges.gst_inclusive
+    data.gst_exempt = charges.gst_exempt
+    data.taxable_value = charges.taxable_value
+    data.cgst_amount = charges.cgst_amount
+    data.sgst_amount = charges.sgst_amount
+    data.exempt_amount = charges.exempt_amount
     data.order_total = charges.order_total
     data.payment_status = "unpaid"
     data.created_at = now_ist()
@@ -237,9 +271,16 @@ def _order_to_payload(order: Order) -> OrderPayload:
         items=[OrderItemPayload(**item.model_dump()) for item in order.items],
         subtotal=order.subtotal,
         delivery_fee=order.delivery_fee,
+        delivery_gst_percent=order.delivery_gst_percent,
+        delivery_gst=order.delivery_gst,
         gst_percent=order.gst_percent,
         gst_amount=order.gst_amount,
         gst_inclusive=order.gst_inclusive,
+        gst_exempt=bool(order.gst_exempt),
+        taxable_value=float(order.taxable_value or 0.0),
+        cgst_amount=float(order.cgst_amount or 0.0),
+        sgst_amount=float(order.sgst_amount or 0.0),
+        exempt_amount=float(order.exempt_amount or 0.0),
         discount_amount=float(order.discount_amount or 0.0),
         free_delivery_by_store=bool(order.free_delivery_by_store),
         wallet_amount=float(order.wallet_amount or 0.0),
@@ -436,9 +477,27 @@ async def update_order_status(
     if not update_data:
         raise HTTPException(status_code=400, detail="No valid fields to update")
 
+    # Hall app orders are accepted by counters, not by the hall desk.
+    if order.hall is not None and update_data.get("status") == "preparing":
+        raise HTTPException(
+            status_code=400,
+            detail="Counters accept this order, not the hall",
+        )
+
+    # Hall orders become ready only after every counter has packed its lines.
+    if order.hall is not None and update_data.get("status") == "ready":
+        live = [i for i in order.items if i.counter is not None and i.status != "rejected"]
+        if live and any(i.counter_status != "ready" for i in live):
+            raise HTTPException(
+                status_code=400,
+                detail="All counters must mark their items ready first",
+            )
+
     order.updated_at = now_ist()
     for key, value in update_data.items():
         setattr(order, key, value)
+    if update_data.get("status") == "ready":
+        order.pickup_ready_at = now_ist()
 
     # Kitchen accepted: stamp ready_by + ask nearest rider now.
     # Every accept asks, not only ones with cook time.
@@ -446,11 +505,21 @@ async def update_order_status(
         if order.prep_minutes:
             order.ready_by = now_ist() + timedelta(minutes=order.prep_minutes)
         await order.save()
-        await request_nearest_rider(order)
+        if order.group_id:
+            from app.services.multi_store_service import refresh_group_status
+
+            await refresh_group_status(order.group_id)
+        else:
+            await request_nearest_rider(order)
     # Marked ready with no rider progress: make sure somebody is asked.
     if update_data.get("status") == "ready":
         await order.save()
-        await ensure_rider_requested(order)
+        if order.group_id:
+            from app.services.multi_store_service import mark_group_stop_ready
+
+            await mark_group_stop_ready(order)
+        else:
+            await ensure_rider_requested(order)
 
     await order.save()
 
@@ -526,6 +595,11 @@ async def add_restaurant_order_items(
     order.gst_percent = charges.gst_percent
     order.gst_amount = charges.gst_amount
     order.gst_inclusive = charges.gst_inclusive
+    order.gst_exempt = charges.gst_exempt
+    order.taxable_value = charges.taxable_value
+    order.cgst_amount = charges.cgst_amount
+    order.sgst_amount = charges.sgst_amount
+    order.exempt_amount = charges.exempt_amount
     order.order_total = charges.order_total
     stack = list(order.status_stack or [])
     stack.append(order.status)
@@ -597,6 +671,11 @@ async def remove_restaurant_order_batch(
     order.gst_percent = charges.gst_percent
     order.gst_amount = charges.gst_amount
     order.gst_inclusive = charges.gst_inclusive
+    order.gst_exempt = charges.gst_exempt
+    order.taxable_value = charges.taxable_value
+    order.cgst_amount = charges.cgst_amount
+    order.sgst_amount = charges.sgst_amount
+    order.exempt_amount = charges.exempt_amount
     order.order_total = charges.order_total
     stack = list(order.status_stack or [])
     order.status = stack.pop() if stack else "pending"
@@ -801,6 +880,14 @@ async def create_customer_order(
     from app.models.database import MenuItem as MenuItemDoc
     from app.models.database import OrderItem as OrderItemDoc
 
+    # Hall orders keep store = hall for rider/tracking, while every line keeps
+    # its own counter so the counter board can pick up only its items.
+    store = await Store.find_one(Store.id == data.store)
+    if not store:
+        raise HTTPException(status_code=404, detail="Store not found")
+    is_hall = store.type == "food_court"
+    data.hall = store.id if is_hall else None
+
     # Drop client-sent free lines. Backend grants BOGO free lines itself.
     data.items = [it for it in data.items if float(it.item_price) > 0 and it.quantity > 0]
     if not data.items:
@@ -810,6 +897,7 @@ async def create_customer_order(
     any_free = False
     paid_qty: dict[str, int] = {}
     bogo_menu: dict[str, MenuItemDoc] = {}
+    bogo_counter: dict[str, tuple[PydanticObjectId | None, str | None]] = {}
     for item in data.items:
         if item.row_total != item.item_price * item.quantity:
             raise HTTPException(
@@ -818,11 +906,34 @@ async def create_customer_order(
             )
         # Online item offers: price must match menu effective price.
         # BOGO dishes must come at full price. Stops tampered totals.
+        owner_store = store
+        if is_hall:
+            if item.counter is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Counter is required for {item.item_name}",
+                )
+            try:
+                owner_store = await Store.get(item.counter)
+            except Exception:
+                owner_store = None
+            if (
+                owner_store is None
+                or owner_store.food_court_id != store.id
+                or owner_store.approval != "active"
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Counter not available for {item.item_name}",
+                )
+            item.counter = owner_store.id
+            item.counter_name = owner_store.name
+            item.counter_status = "pending"
         try:
             menu_item = await MenuItemDoc.get(PydanticObjectId(item.item_id))
         except Exception:
             menu_item = None
-        if menu_item is None or menu_item.store != data.store:
+        if menu_item is None or menu_item.store != owner_store.id:
             raise HTTPException(
                 status_code=400, detail=f"Dish not in this store: {item.item_name}"
             )
@@ -857,6 +968,7 @@ async def create_customer_order(
             key = f"{item.item_id}|{item.variant or ''}"
             paid_qty[key] = paid_qty.get(key, 0) + item.quantity
             bogo_menu[key] = menu_item
+            bogo_counter[key] = (item.counter, item.counter_name)
 
     # Grant BOGO free lines. Same dish, price 0. Max 5 free per dish.
     for key, qty in paid_qty.items():
@@ -867,6 +979,7 @@ async def create_customer_order(
         if free_qty <= 0:
             continue
         item_id, _, variant = key.partition("|")
+        counter, counter_name = bogo_counter.get(key, (None, None))
         data.items.append(
             OrderItemDoc(
                 item_id=item_id,
@@ -876,12 +989,11 @@ async def create_customer_order(
                 row_total=0.0,
                 variant=variant or None,
                 addons=[],
+                counter=counter,
+                counter_name=counter_name,
+                counter_status="pending",
             )
         )
-
-    store = await Store.find_one(Store.id == data.store)
-    if not store:
-        raise HTTPException(status_code=404, detail="Store not found")
 
     validate_theatre_service(store.type, data.theatre_service)
     validate_restaurant_service(store.type, data.restaurant_service)
@@ -904,29 +1016,44 @@ async def create_customer_order(
     data.subtotal = charges.subtotal
     data.delivery_fee = charges.delivery_fee
     data.discount_amount = round(item_discount, 2)
-    # App orders are always delivery: platform distance fee.
-    # Shop pin to address pin. No pin on shop = base only.
+    # App orders are always delivery: platform distance fee for restaurant,
+    # hall, cafe and tea shop. No coordinates = base only.
     # ANY free rule: one free-delivery dish waives the customer fee.
     # delivery_fee stays standard so rider payout is untouched.
-    if store.type == RESTAURANT_STORE_TYPE:
+    delivery_gst_percent = 0.0
+    if store.type in (
+        RESTAURANT_STORE_TYPE,
+        "food_court",
+        "cafe",
+        "tea_shop",
+    ):
         pay = await get_delivery_pay()
         drop = data.restaurant_service.location if data.restaurant_service else None
         km = None
         if store.lat is not None and store.lng is not None and drop is not None:
             km = _km_between(store.lat, store.lng, drop.lat, drop.lng)
         data.delivery_fee = distance_fee(km, pay["cust_base"], pay["cust_per_km"], pay["cust_free_km"])
-        data.free_delivery_by_store = bool(any_free and data.delivery_fee > 0)
-        customer_fee = 0.0 if data.free_delivery_by_store else data.delivery_fee
-        if charges.gst_inclusive:
-            data.order_total = round(subtotal + customer_fee, 2)
-        else:
-            data.order_total = round(subtotal + customer_fee + charges.gst_amount, 2)
+        delivery_gst_percent = float(pay["delivery_gst_percent"])
     else:
-        data.free_delivery_by_store = False
-        data.order_total = charges.order_total
+        data.delivery_fee = 0.0
+    data.free_delivery_by_store = bool(any_free and data.delivery_fee > 0)
+    customer_fee = 0.0 if data.free_delivery_by_store else data.delivery_fee
+    data.delivery_gst_percent = delivery_gst_percent
+    data.delivery_gst = round(customer_fee * delivery_gst_percent / 100.0, 2)
+    if charges.gst_inclusive:
+        data.order_total = round(subtotal + customer_fee + data.delivery_gst, 2)
+    else:
+        data.order_total = round(
+            subtotal + customer_fee + data.delivery_gst + charges.gst_amount, 2
+        )
     data.gst_percent = charges.gst_percent
     data.gst_amount = charges.gst_amount
     data.gst_inclusive = charges.gst_inclusive
+    data.gst_exempt = charges.gst_exempt
+    data.taxable_value = charges.taxable_value
+    data.cgst_amount = charges.cgst_amount
+    data.sgst_amount = charges.sgst_amount
+    data.exempt_amount = charges.exempt_amount
     # Stacking: item % first (in subtotal), then meal coupon, then wallet.
     # Delivery coupon waives the fee like the ANY free rule.
     requested_coupon = (data.coupon_code or "").strip().upper() or None
@@ -963,11 +1090,11 @@ async def create_customer_order(
         data.free_delivery_by_store = bool(fee_waived > 0)
         data.delivery_coupon_code = delivery_coupon_obj.code
         data.delivery_coupon_amount = fee_waived
-        if store.type == RESTAURANT_STORE_TYPE:
-            if charges.gst_inclusive:
-                data.order_total = round(max(0.0, subtotal + 0.0 - float(data.coupon_amount or 0.0)), 2)
-            else:
-                data.order_total = round(max(0.0, subtotal + 0.0 + charges.gst_amount - float(data.coupon_amount or 0.0)), 2)
+        data.delivery_gst = 0.0
+        if charges.gst_inclusive:
+            data.order_total = round(max(0.0, subtotal + 0.0 - float(data.coupon_amount or 0.0)), 2)
+        else:
+            data.order_total = round(max(0.0, subtotal + 0.0 + charges.gst_amount - float(data.coupon_amount or 0.0)), 2)
     # Gateway live (platform MID set): stays unpaid, TSP pays it.
     # No MID: today's pilot stamp.
     from app.core.config import get_settings as _gs
@@ -1010,6 +1137,15 @@ async def create_customer_order(
 
     await _issue_card(data)
     await _broadcast_order_event(data, "new_order")
+    if data.payment_status == "paid":
+        try:
+            from app.services.settlement_service import (
+                ensure_order_settlements as _settle,
+            )
+
+            await _settle(data)
+        except Exception:
+            pass
     return data
 
 
@@ -1049,6 +1185,17 @@ async def assign_delivery_order(
         raise HTTPException(status_code=404, detail="Delivery partner not found")
     if not partner.is_approved:
         raise HTTPException(status_code=400, detail="Partner is not approved")
+
+    if order.group_id:
+        from app.models.database import DeliveryTrip
+        from app.services.multi_store_service import assign_trip_to_partner
+
+        trip = await DeliveryTrip.find_one(DeliveryTrip.group_id == order.group_id)
+        if trip is None:
+            raise HTTPException(status_code=404, detail="Trip not found")
+        await assign_trip_to_partner(trip, partner)
+        fresh = await Order.find_one(Order.order_id == order.order_id)
+        return fresh or order
 
     order.delivery_partner_id = partner.id
     # Manual pick by captain counts as confirmed (he called the rider).
@@ -1195,6 +1342,27 @@ async def request_nearest_rider(order: Order) -> DeliveryPartner | None:
     order.delivery_requested_at = now_ist()
     if best.id not in tried_ids:
         order.delivery_tried = [*list(order.delivery_tried or []), best.id]
+    store = await Store.get(order.store) if order.store else None
+    drop = location
+    if (
+        store is not None
+        and store.lat is not None
+        and store.lng is not None
+        and drop is not None
+        and drop.lat is not None
+        and drop.lng is not None
+        and best.last_lat is not None
+        and best.last_lng is not None
+    ):
+        rider_leg, drop_leg = await asyncio.gather(
+            point_eta(best.last_lat, best.last_lng, store.lat, store.lng),
+            point_eta(store.lat, store.lng, drop.lat, drop.lng),
+        )
+        order.rider_to_store_km = rider_leg.distance_km
+        order.rider_to_store_min = rider_leg.duration_min
+        order.store_to_customer_km = drop_leg.distance_km
+        order.store_to_customer_min = drop_leg.duration_min
+        order.rider_route_provider = rider_leg.provider
     order.updated_at = now_ist()
     await order.save()
     await _broadcast_order_event(order, "rider_requested")
@@ -1372,14 +1540,90 @@ async def refund_order_items(
     return order
 
 
+async def reject_customer_order(
+    order_id: str,
+    by_user_id: PydanticObjectId | None,
+    allowed_store: PydanticObjectId | None = None,
+) -> Order:
+    """Reject a customer-app order before pickup.
+
+    Paid orders record a full refund (wallet + coupons included). The actual
+    UPI gateway refund stays manual, same as the existing refund page.
+    """
+    from app.services.coupon_service import return_coupon_on_full_refund
+    from app.services.wallet_service import return_wallet_on_refund
+
+    order = await _get_staff_order(order_id, allowed_store)
+    if order.order_type != "app":
+        raise HTTPException(status_code=400, detail="Only app orders can be rejected")
+    if order.status in ("handed_over", "delivered"):
+        raise HTTPException(
+            status_code=400, detail="Order is already out for delivery"
+        )
+    if order.status in ("cancelled", "rejected"):
+        return order
+    if order.group_id:
+        from app.services.multi_store_service import reject_group_child
+
+        return await reject_group_child(order, by_user_id)
+
+    refund_total = round(float(order.order_total or 0.0), 2)
+    if order.payment_status == "paid" and refund_total > 0:
+        await return_wallet_on_refund(order, refund_total)
+        order.refunded_amount = round(
+            float(order.refunded_amount or 0.0) + refund_total, 2
+        )
+        order.refund_reason = "Rejected by store"
+        order.refunded_by = by_user_id
+        order.refunded_at = now_ist()
+        await return_coupon_on_full_refund(order)
+
+    order.order_total = 0.0
+    order.delivery_partner_id = None
+    order.delivery_accepted = False
+    order.delivery_requested_at = None
+    order.status = "rejected"
+    order.updated_at = now_ist()
+    await order.save()
+    await _broadcast_order_event(order, "order_updated")
+    if order.user_id:
+        from app.services.push_service import send_to_user as _push_reject
+
+        await _push_reject(
+            order.user_id,
+            "Order rejected",
+            f"{order.order_id} could not be accepted."
+            + (" Refund recorded." if refund_total > 0 and order.refunded_amount else ""),
+            {"order_id": order.order_id or ""},
+        )
+    return order
+
+
+async def expire_stale_presence() -> int:
+    """Riders older than the 10 min dispatch window are unreachable.
+    Clear the stale flag so app and admin show the truth."""
+    fresh_since = now_ist() - timedelta(minutes=10)
+    stale = await DeliveryPartner.find(
+        DeliveryPartner.is_available == True,  # noqa: E712
+        DeliveryPartner.last_seen != None,  # noqa: E711
+        DeliveryPartner.last_seen < fresh_since,
+    ).to_list()
+    for partner in stale:
+        partner.is_available = False
+        await partner.save()
+    return len(stale)
+
+
 async def sweep_stale_rider_requests() -> int:
     """Background loop, every 20s.
 
+    0. Riders with no fresh location beat go offline.
     1. Expired requests (60s, no answer) go to next rider.
     2. Preparing/ready delivery orders with NOBODY asked yet (zero riders
        were online at accept time) get asked now. Without this they wait
        silent until ready.
     """
+    await expire_stale_presence()
     cutoff = now_ist() - timedelta(seconds=RIDER_REQUEST_TIMEOUT_SECONDS)
     stale = await Order.find(
         Order.delivery_partner_id != None,  # noqa: E711
@@ -1389,6 +1633,7 @@ async def sweep_stale_rider_requests() -> int:
         Order.status != "delivered",
         Order.status != "cancelled",
         Order.status != "rejected",
+        Order.group_id == None,  # noqa: E711
     ).to_list()
     count = 0
     for order in stale:
@@ -1403,6 +1648,7 @@ async def sweep_stale_rider_requests() -> int:
         Order.status != "cancelled",
         Order.status != "rejected",
         Order.status != "held",
+        Order.group_id == None,  # noqa: E711
     ).to_list()
     for order in unasked:
         if order.status not in ("preparing", "ready"):
@@ -1414,20 +1660,86 @@ async def sweep_stale_rider_requests() -> int:
             continue
         await ensure_rider_requested(order)
         count += 1
+    from app.services.multi_store_service import sweep_stale_trips
+
+    count += await sweep_stale_trips()
     return count
 
 
-async def get_delivery_pay() -> dict[str, float]:
+async def get_delivery_pay() -> dict[str, float | str | bool]:
     """Platform rider + customer fee rules. Defaults until super admin saves."""
     from app.models.database import PlatformSettings
 
     doc = await PlatformSettings.find_one(PlatformSettings.key == "delivery_pay")
     if doc is None:
-        return {"base_pay": 20.0, "per_km_rate": 8.0, "free_km": 2.0, "commission_percent": 10.0, "cust_base": 25.0, "cust_per_km": 7.0, "cust_free_km": 2.0}
-    return {"base_pay": doc.base_pay, "per_km_rate": doc.per_km_rate, "free_km": doc.free_km, "commission_percent": doc.commission_percent, "cust_base": doc.cust_base, "cust_per_km": doc.cust_per_km, "cust_free_km": doc.cust_free_km}
+        return {
+            "base_pay": 20.0,
+            "per_km_rate": 8.0,
+            "free_km": 2.0,
+            "commission_percent": 10.0,
+            "cust_base": 25.0,
+            "cust_per_km": 7.0,
+            "cust_free_km": 2.0,
+            "delivery_gst_percent": 18.0,
+            "multi_store_enabled": True,
+            "max_stores_per_order": 2,
+            "multi_store_radius_km": 3.0,
+            "multi_store_max_gap_km": 2.0,
+            "route_optimize_by": "eta",
+            "store_commission_percent": 10.0,
+            "commission_gst_percent": 18.0,
+            "pg_fee_percent": 0.0,
+            "gateway_gst_percent": 18.0,
+            "transfer_fee": 0.0,
+            "transfer_fee_gst_percent": 18.0,
+            "rider_tds_percent": 0.0,
+        }
+    return {
+        "base_pay": doc.base_pay,
+        "per_km_rate": doc.per_km_rate,
+        "free_km": doc.free_km,
+        "commission_percent": doc.commission_percent,
+        "cust_base": doc.cust_base,
+        "cust_per_km": doc.cust_per_km,
+        "cust_free_km": doc.cust_free_km,
+        "delivery_gst_percent": doc.delivery_gst_percent,
+        "multi_store_enabled": doc.multi_store_enabled,
+        "max_stores_per_order": doc.max_stores_per_order,
+        "multi_store_radius_km": doc.multi_store_radius_km,
+        "multi_store_max_gap_km": doc.multi_store_max_gap_km,
+        "route_optimize_by": doc.route_optimize_by,
+        "store_commission_percent": doc.store_commission_percent,
+        "commission_gst_percent": doc.commission_gst_percent,
+        "pg_fee_percent": doc.pg_fee_percent,
+        "gateway_gst_percent": doc.gateway_gst_percent,
+        "transfer_fee": doc.transfer_fee,
+        "transfer_fee_gst_percent": doc.transfer_fee_gst_percent,
+        "rider_tds_percent": doc.rider_tds_percent,
+    }
 
 
-async def save_delivery_pay(base_pay: float, per_km_rate: float, free_km: float, commission_percent: float = 10.0, cust_base: float = 25.0, cust_per_km: float = 7.0, cust_free_km: float = 2.0) -> dict[str, float]:
+async def save_delivery_pay(
+    base_pay: float,
+    per_km_rate: float,
+    free_km: float,
+    commission_percent: float = 10.0,
+    cust_base: float = 25.0,
+    cust_per_km: float = 7.0,
+    cust_free_km: float = 2.0,
+    delivery_gst_percent: float = 18.0,
+    multi_store_enabled: bool = True,
+    max_stores_per_order: int = 2,
+    multi_store_radius_km: float = 3.0,
+    multi_store_max_gap_km: float = 2.0,
+    route_optimize_by: str = "eta",
+    store_commission_percent: float = 10.0,
+    commission_gst_percent: float = 18.0,
+    pg_fee_percent: float = 0.0,
+    gateway_gst_percent: float = 18.0,
+    transfer_fee: float = 0.0,
+    transfer_fee_gst_percent: float = 18.0,
+    rider_tds_percent: float = 0.0,
+) -> dict[str, float | str | bool]:
     from app.models.database import PlatformSettings
 
     doc = await PlatformSettings.find_one(PlatformSettings.key == "delivery_pay")
@@ -1440,9 +1752,43 @@ async def save_delivery_pay(base_pay: float, per_km_rate: float, free_km: float,
     doc.cust_base = cust_base
     doc.cust_per_km = cust_per_km
     doc.cust_free_km = cust_free_km
+    doc.delivery_gst_percent = delivery_gst_percent
+    doc.multi_store_enabled = multi_store_enabled
+    doc.max_stores_per_order = max(1, min(5, int(max_stores_per_order)))
+    doc.multi_store_radius_km = multi_store_radius_km
+    doc.multi_store_max_gap_km = multi_store_max_gap_km
+    doc.route_optimize_by = route_optimize_by if route_optimize_by in ("eta", "distance") else "eta"
+    doc.store_commission_percent = store_commission_percent
+    doc.commission_gst_percent = commission_gst_percent
+    doc.pg_fee_percent = pg_fee_percent
+    doc.gateway_gst_percent = gateway_gst_percent
+    doc.transfer_fee = transfer_fee
+    doc.transfer_fee_gst_percent = transfer_fee_gst_percent
+    doc.rider_tds_percent = rider_tds_percent
     doc.updated_at = now_ist()
     await doc.save()
-    return {"base_pay": doc.base_pay, "per_km_rate": doc.per_km_rate, "free_km": doc.free_km, "commission_percent": doc.commission_percent, "cust_base": doc.cust_base, "cust_per_km": doc.cust_per_km, "cust_free_km": doc.cust_free_km}
+    return {
+        "base_pay": doc.base_pay,
+        "per_km_rate": doc.per_km_rate,
+        "free_km": doc.free_km,
+        "commission_percent": doc.commission_percent,
+        "cust_base": doc.cust_base,
+        "cust_per_km": doc.cust_per_km,
+        "cust_free_km": doc.cust_free_km,
+        "delivery_gst_percent": doc.delivery_gst_percent,
+        "multi_store_enabled": doc.multi_store_enabled,
+        "max_stores_per_order": doc.max_stores_per_order,
+        "multi_store_radius_km": doc.multi_store_radius_km,
+        "multi_store_max_gap_km": doc.multi_store_max_gap_km,
+        "route_optimize_by": doc.route_optimize_by,
+        "store_commission_percent": doc.store_commission_percent,
+        "commission_gst_percent": doc.commission_gst_percent,
+        "pg_fee_percent": doc.pg_fee_percent,
+        "gateway_gst_percent": doc.gateway_gst_percent,
+        "transfer_fee": doc.transfer_fee,
+        "transfer_fee_gst_percent": doc.transfer_fee_gst_percent,
+        "rider_tds_percent": doc.rider_tds_percent,
+    }
 
 
 def distance_fee(km: float | None, base: float, rate: float, free_km: float) -> float:
@@ -1450,6 +1796,39 @@ def distance_fee(km: float | None, base: float, rate: float, free_km: float) -> 
     if km is None:
         return round(base, 2)
     return round(base + rate * max(0.0, km - free_km), 2)
+
+
+def rider_pay_breakdown(
+    delivery_fee: float | None,
+    pay: dict,
+    *,
+    commission: float | None = None,
+    net: float | None = None,
+) -> dict:
+    """Rider-facing split: fee, commission, TDS and net, always 2 decimals."""
+    gross = round(float(delivery_fee or 0.0), 2)
+    if net is not None:
+        rider_net = round(float(net or 0.0), 2)
+        comm = (
+            round(float(commission), 2)
+            if commission is not None
+            else round(gross * float(pay["commission_percent"]) / 100.0, 2)
+        )
+        tds = round(max(0.0, gross - comm - rider_net), 2)
+    else:
+        comm = round(gross * float(pay["commission_percent"]) / 100.0, 2)
+        tds = round(gross * float(pay["rider_tds_percent"]) / 100.0, 2)
+        rider_net = round(gross - comm - tds, 2)
+    comm_pct = round(float(pay["commission_percent"]), 2)
+    tds_pct = round(float(pay["rider_tds_percent"]), 2)
+    return {
+        "delivery_fee": gross,
+        "commission_percent": comm_pct,
+        "commission": comm,
+        "tds_percent": tds_pct,
+        "tds": tds,
+        "net": rider_net,
+    }
 
 
 def compute_rider_payout(
@@ -1477,6 +1856,10 @@ async def handover_order(
         raise HTTPException(
             status_code=400, detail="Only ready orders can be handed over"
         )
+    if order.group_id:
+        from app.services.multi_store_service import handover_group_order
+
+        return await handover_group_order(order)
     if order.delivery_partner_id is None or not order.delivery_accepted:
         # Swiggy style: a rider must accept first. Ask nearest if none asked.
         await ensure_rider_requested(order)
@@ -1547,10 +1930,28 @@ async def complete_delivery(
     pay = await get_delivery_pay()
     gross = round(float(order.delivery_fee or 0.0), 2)
     order.sopzy_commission = round(gross * pay["commission_percent"] / 100, 2)
-    order.rider_payout = round(gross - order.sopzy_commission, 2)
+    rider_tds = round(gross * float(pay["rider_tds_percent"]) / 100, 2)
+    order.rider_payout = round(gross - order.sopzy_commission - rider_tds, 2)
     order.updated_at = now_ist()
     await order.save()
     await _broadcast_order_event(order, "order_updated")
+    try:
+        from app.models.database import Settlement as _Settlement
+        from app.services.settlement_service import refresh_settlement as _refresh
+
+        rec = await _Settlement.find_one(
+            _Settlement.key == f"rider:order:{order.order_id}"
+        )
+        if rec is not None:
+            await _refresh(rec)
+    except Exception:
+        pass
+    try:
+        from app.services.referral_service import record_referral_delivery
+
+        await record_referral_delivery(partner, 1)
+    except Exception:
+        pass
     if order.user_id:
         from app.services.push_service import send_to_user as _push_done
 
@@ -1588,4 +1989,7 @@ async def update_partner_location(
         active.rider_lng = payload.lng
         await active.save()
         await _broadcast_order_event(active, "order_updated")
+    from app.services.multi_store_service import update_trip_location
+
+    await update_trip_location(partner, payload.lat, payload.lng)
     return partner

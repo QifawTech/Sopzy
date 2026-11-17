@@ -30,6 +30,14 @@ class Store {
   final bool gstEnabled;
   final double gstPercent;
   final bool gstInclusive;
+  final bool gstExempt;
+  final double? rating;
+  final int? ratingCount;
+  final List<String> cuisines;
+  final int? forTwo;
+  final int? maxOff;
+  final bool pureVeg;
+  final String? prepEta;
 
   Store({
     required this.id,
@@ -49,6 +57,14 @@ class Store {
     this.gstEnabled = false,
     this.gstPercent = 0,
     this.gstInclusive = false,
+    this.gstExempt = false,
+    this.rating,
+    this.ratingCount,
+    this.cuisines = const [],
+    this.forTwo,
+    this.maxOff,
+    this.pureVeg = false,
+    this.prepEta,
   });
 
   String get deliveryLine => deliveryFeeEnabled && deliveryFee > 0
@@ -108,6 +124,9 @@ class MenuItem {
   final String? counterName;
   final String? counterLogo;
   final String? hall;
+  final bool isVeg;
+  final double? rating;
+  final int? ratingCount;
 
   MenuItem({
     required this.id,
@@ -133,6 +152,9 @@ class MenuItem {
     this.counterName,
     this.counterLogo,
     this.hall,
+    this.isVeg = true,
+    this.rating,
+    this.ratingCount,
   });
 
   bool get hasOffer => discountPercent > 0;
@@ -179,6 +201,7 @@ class CustomerProfile {
 class CustomerAddress {
   final String id;
   final String label;
+  final String? receiverName;
   final String? flat;
   final String address;
   final String? landmark;
@@ -189,6 +212,7 @@ class CustomerAddress {
   CustomerAddress({
     required this.id,
     required this.label,
+    this.receiverName,
     this.flat,
     required this.address,
     this.landmark,

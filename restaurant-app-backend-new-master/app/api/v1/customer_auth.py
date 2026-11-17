@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -16,6 +17,7 @@ from app.models.database import (
     CustomerAddress,
     DeliveryPartner,
     Order,
+    Store,
     User,
     resolve_role,
 )
@@ -27,12 +29,26 @@ from app.models.schemas import (
     DeliveryPartnerRegister,
     DeliveryPartnerResponse,
     DeliveryPartnerUpdate,
+    MultiStoreCheckoutIn,
+    MultiStoreQuoteIn,
     PaginatedResponse,
     RefreshTokenRequest,
     RefreshTokenResponse,
     TokenResponse,
     UserLogin,
     UserResponse,
+)
+from app.services import places_service
+from app.services.order_service import create_customer_order
+from app.services.referral_service import (
+    create_referral,
+    ensure_referral_code,
+    find_referrer,
+)
+from app.services.route_service import (
+    point_eta,
+    point_geometry,
+    route_via_stops,
 )
 from app.services.user_service import (
     AuthFailureReason,
@@ -44,7 +60,6 @@ from app.services.user_service import (
     get_user_by_username,
     store_refresh_token,
 )
-from app.services.order_service import create_customer_order
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -153,6 +168,14 @@ async def register_delivery_partner(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username already taken",
         )
+    referrer = None
+    if partner_data.referral_code and partner_data.referral_code.strip():
+        referrer = await find_referrer(partner_data.referral_code)
+        if referrer is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid referral code",
+            )
     try:
         user = await create_delivery_partner_user(
             name=partner_data.name,
@@ -187,6 +210,9 @@ async def register_delivery_partner(
         updated_at=now,
     )
     await partner.insert()
+    await ensure_referral_code(partner)
+    if referrer is not None:
+        await create_referral(referrer, partner)
 
     return DeliveryPartnerResponse(
         id=str(partner.id),
@@ -203,6 +229,8 @@ async def register_delivery_partner(
         driving_license_image=partner.driving_license_image,
         is_active=partner.is_active,
         is_approved=partner.is_approved,
+        is_available=partner.is_available,
+        last_seen=partner.last_seen,
         rejection_reason=partner.rejection_reason,
         created_at=partner.created_at,
     )
@@ -288,6 +316,7 @@ async def get_delivery_partner_profile(
         is_active=partner.is_active,
         is_approved=partner.is_approved,
         is_available=partner.is_available,
+        last_seen=partner.last_seen,
         rejection_reason=partner.rejection_reason,
         created_at=partner.created_at,
     )
@@ -322,6 +351,8 @@ async def list_delivery_partners(
                 driving_license_image=p.driving_license_image,
                 is_active=p.is_active,
                 is_approved=p.is_approved,
+                is_available=p.is_available,
+                last_seen=p.last_seen,
                 rejection_reason=p.rejection_reason,
                 created_at=p.created_at,
             )
@@ -361,6 +392,8 @@ async def get_delivery_partner(
         driving_license_image=partner.driving_license_image,
         is_active=partner.is_active,
         is_approved=partner.is_approved,
+        is_available=partner.is_available,
+        last_seen=partner.last_seen,
         rejection_reason=partner.rejection_reason,
         created_at=partner.created_at,
     )
@@ -410,6 +443,8 @@ async def update_delivery_partner(
         driving_license_image=partner.driving_license_image,
         is_active=partner.is_active,
         is_approved=partner.is_approved,
+        is_available=partner.is_available,
+        last_seen=partner.last_seen,
         rejection_reason=partner.rejection_reason,
         created_at=partner.created_at,
     )
@@ -521,6 +556,16 @@ async def get_any_order(
     return order
 
 
+@router.get("/admin/order-groups/{group_id}")
+async def get_order_group_admin(
+    group_id: str,
+    _current_user: User = Depends(get_current_super_admin),
+) -> dict:
+    from app.services.multi_store_service import get_group_admin
+
+    return await get_group_admin(group_id)
+
+
 @router.get("/admin/delivery-partners/{partner_id}/orders", response_model=list[Order])
 async def get_partner_orders(
     partner_id: str,
@@ -598,14 +643,14 @@ async def shop_checkout(
     settings = _gs()
     if not settings.phonepe_tsp_platform_mid:
         raise HTTPException(status_code=400, detail="Online pay off")
-    priced = await create_customer_order(data, current_user, insert=False)
-    total = round(float(priced.order_total or 0), 2)
-    if total < 1:
-        raise HTTPException(status_code=400, detail="Bad amount")
     try:
         requested_wallet = round(max(0.0, float(data.wallet_amount or 0.0)), 2)
     except Exception:
         requested_wallet = 0.0
+    priced = await create_customer_order(data, current_user, insert=False)
+    total = round(float(priced.order_total or 0), 2)
+    if total < 1:
+        raise HTTPException(status_code=400, detail="Bad amount")
     balance = 0.0
     if requested_wallet > 0:
         try:
@@ -614,8 +659,22 @@ async def shop_checkout(
             balance = 0.0
     wallet_use = round(min(requested_wallet, balance, total), 2)
     charge = round(total - wallet_use, 2)
+    from app.services.order_service import get_delivery_pay
+    from app.services.payment_fee_service import gateway_charge
+
+    pay_settings = await get_delivery_pay()
+    pg = gateway_charge(
+        charge,
+        float(pay_settings["pg_fee_percent"]),
+        float(pay_settings["gateway_gst_percent"]),
+    )
+    priced.pg_fee_percent = pg["fee_percent"]
+    priced.pg_fee_gst_percent = pg["gst_percent"]
+    priced.pg_fee = pg["fee"]
+    priced.pg_fee_gst = pg["fee_gst"]
+    priced.payable_total = pg["payable_total"]
     key = hashlib.md5(
-        f"{current_user.id}|{priced.store}|{priced.order_total}|{requested_wallet}".encode()
+        f"{current_user.id}|{priced.store}|{priced.order_total}|{requested_wallet}|{priced.payable_total}".encode()
     ).hexdigest()[:16]
     if charge < 1:
         # Wallet covers it all. No gateway hop, born paid now.
@@ -651,6 +710,14 @@ async def shop_checkout(
         await issue_for_order(priced)
         await _broadcast_order_event(priced, "new_order")
         await _broadcast_order_event(priced, "payment_updated")
+        try:
+            from app.services.settlement_service import (
+                ensure_order_settlements as _settle,
+            )
+
+            await _settle(priced)
+        except Exception:
+            pass
         return {"state": "COMPLETED", "order_id": priced.order_id or ""}
     from datetime import timedelta
 
@@ -664,14 +731,15 @@ async def shop_checkout(
         return {"redirect_url": dup.redirect_url, "ref": dup.ref}
     ref = f"TSP-APPC-{secrets.token_hex(4).upper()}"
     redirect = f"{settings.frontend_app_url}/tsp-return?ref={ref}&app=1"
+    payable_total = round(float(priced.payable_total or charge), 2)
     pay = await tsp_service.create_payment(
-        ref, round(charge * 100), settings.phonepe_tsp_platform_mid, redirect
+        ref, round(payable_total * 100), settings.phonepe_tsp_platform_mid, redirect
     )
     now = now_ist()
     try:
         await TspPayment(
             ref=ref, kind="app_cart", store=priced.store,
-            amount=charge, mid=settings.phonepe_tsp_platform_mid,
+            amount=payable_total, mid=settings.phonepe_tsp_platform_mid,
             state="PENDING", redirect_url=pay["redirect_url"],
             pg_order_id=pay.get("order_id") or "",
             payload={
@@ -688,6 +756,165 @@ async def shop_checkout(
             return {"redirect_url": existing.redirect_url, "ref": ref}
         raise
     return {"redirect_url": pay["redirect_url"], "ref": ref}
+
+
+@router.get("/customer/multi-store/settings")
+async def multi_store_settings(
+    _current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    from app.services.multi_store_service import get_multi_settings
+
+    return await get_multi_settings()
+
+
+@router.post("/customer/multi-store/quote")
+async def multi_store_quote(
+    data: MultiStoreQuoteIn,
+    _current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    from app.services.multi_store_service import quote_multi_store
+
+    return await quote_multi_store(data)
+
+
+@router.post("/customer/multi-store/checkout")
+async def multi_store_checkout(
+    data: MultiStoreCheckoutIn,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    from app.services.multi_store_service import create_multi_store_checkout
+
+    return await create_multi_store_checkout(data, current_user)
+
+
+@router.get("/customer/order-groups")
+async def my_order_groups(
+    current_user: User = Depends(require_roles("customer")),
+) -> list[dict]:
+    from app.services.multi_store_service import list_customer_groups
+
+    return await list_customer_groups(current_user)
+
+
+@router.get("/customer/order-groups/{group_id}")
+async def my_order_group(
+    group_id: str,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    from app.services.multi_store_service import get_group_for_customer
+
+    data = await get_group_for_customer(group_id, current_user)
+    for order in data["orders"]:
+        order.pop("delivery_otp", None)
+    if data.get("trip"):
+        data["trip"].pop("delivery_otp", None)
+    return data
+
+
+@router.get("/customer/order-groups/{group_id}/route")
+async def my_order_group_route(
+    group_id: str,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    """Live road polyline and pickup stops for a multi-store checkout."""
+    from app.models.database import DeliveryTrip, OrderGroup
+
+    group = await OrderGroup.find_one(OrderGroup.group_id == group_id)
+    if group is None or group.user_id != str(current_user.id):
+        raise HTTPException(status_code=404, detail="Order group not found")
+
+    trip = await DeliveryTrip.find_one(DeliveryTrip.group_id == group_id)
+
+    stops_data = []
+    if trip is not None:
+        for stop in sorted(trip.stops, key=lambda s: s.sequence or 0):
+            st = await Store.get(stop.store)
+            stops_data.append(
+                {
+                    "store_id": str(stop.store),
+                    "name": stop.store_name,
+                    "logo": st.logo if st else None,
+                    "phone": st.phone if st else None,
+                    "address": st.address if st else None,
+                    "lat": st.lat
+                    if st is not None and st.lat is not None
+                    else stop.lat,
+                    "lng": st.lng
+                    if st is not None and st.lng is not None
+                    else stop.lng,
+                    "status": stop.status,
+                }
+            )
+
+    active = trip is not None and trip.status in ("requested", "accepted", "picked_up")
+    rider_lat = trip.rider_lat if active else None
+    rider_lng = trip.rider_lng if active else None
+    drop_lat = (trip.drop_lat if trip else None) or group.drop_lat
+    drop_lng = (trip.drop_lng if trip else None) or group.drop_lng
+
+    stops = [
+        {"lat": s["lat"], "lng": s["lng"]}
+        for s in stops_data
+        if s.get("lat") is not None and s.get("lng") is not None
+    ]
+
+    payload = {
+        "points": [],
+        "travelled": [],
+        "provider": None,
+        "distance_km": None,
+        "duration_min": None,
+        "rider_lat": rider_lat,
+        "rider_lng": rider_lng,
+        "drop_lat": drop_lat,
+        "drop_lng": drop_lng,
+        "restaurants": stops_data,
+    }
+
+    if rider_lat is not None and rider_lng is not None and stops:
+        try:
+            from app.services.route_service import optimize_stops
+
+            res = await optimize_stops(
+                stops, drop_lat or 0, drop_lng or 0, "eta", rider_lat, rider_lng
+            )
+            remaining = stops[:]
+            visited = []
+            for idx in res.order:
+                visited.append(remaining.pop(idx))
+            if visited:
+                travel_geo = await point_geometry(
+                    rider_lat, rider_lng, visited[0]["lat"], visited[0]["lng"]
+                )
+                payload["travelled"] = [
+                    [lat, lng] for lat, lng in travel_geo.points
+                ]
+        except Exception:
+            pass
+
+    if not stops or drop_lat is None or drop_lng is None:
+        return payload
+
+    try:
+        if len(stops) == 1:
+            geo = await point_geometry(
+                stops[0]["lat"], stops[0]["lng"], drop_lat, drop_lng
+            )
+        else:
+            geo = await route_via_stops(
+                stops, drop_lat, drop_lng, "eta", rider_lat, rider_lng
+            )
+        payload["points"] = [[lat, lng] for lat, lng in geo.points]
+        payload["distance_km"] = geo.distance_km
+        payload["duration_min"] = geo.duration_min
+        payload["provider"] = geo.provider
+    except Exception:
+        payload["points"] = [
+            [s["lat"], s["lng"]] for s in stops
+        ] + [[drop_lat, drop_lng]]
+        payload["provider"] = "haversine"
+
+    return payload
 
 
 @router.get("/customer/tsp-order/{ref}")
@@ -726,18 +953,466 @@ async def my_customer_orders(
     return orders
 
 
-@router.get("/customer/orders/{order_id}", response_model=Order)
+def _order_card(o: Order, store_name: str | None, store_logo: str | None) -> dict:
+    d = o.model_dump(mode="json")
+    d["store_name"] = store_name
+    d["store_logo"] = store_logo
+    d.pop("delivery_otp", None)
+    return d
+
+
+@router.get("/customer/order-cards")
+async def my_order_cards(
+    current_user: User = Depends(require_roles("customer")),
+) -> list[dict]:
+    """Swiggy-style history cards: items, bill, date + store name/logo."""
+    from app.models.database import Store
+
+    orders = (
+        await Order.find(Order.user_id == str(current_user.id))
+        .sort("-created_at")
+        .limit(50)
+        .to_list()
+    )
+    out = []
+    cache: dict[str, Store | None] = {}
+    for o in orders:
+        key = str(o.store)
+        if key not in cache:
+            cache[key] = await Store.get(o.store) if o.store else None
+        st = cache[key]
+        out.append(_order_card(o, st.name if st else None, st.logo if st else None))
+    return out
+
+
+@router.get("/customer/orders/{order_id}")
 async def my_customer_order_detail(
     order_id: str,
     current_user: User = Depends(require_roles("customer")),
-) -> Order:
+) -> dict:
     order = await Order.find_one(
         Order.order_id == order_id, Order.user_id == str(current_user.id)
     )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    order.delivery_otp = None
-    return order
+    store = await Store.get(order.store) if order.store else None
+    return _order_card(
+        order,
+        store.name if store else None,
+        store.logo if store else None,
+    )
+
+
+@router.get("/customer/orders/{order_id}/eta")
+async def my_customer_order_eta(
+    order_id: str,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    order = await Order.find_one(
+        Order.order_id == order_id, Order.user_id == str(current_user.id)
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    location = (
+        order.restaurant_service.location if order.restaurant_service else None
+    )
+    if (
+        order.rider_lat is None
+        or order.rider_lng is None
+        or location is None
+    ):
+        return {"distance_km": None, "duration_min": None, "provider": None}
+    eta = await point_eta(
+        order.rider_lat,
+        order.rider_lng,
+        location.lat,
+        location.lng,
+    )
+    return {
+        "distance_km": eta.distance_km,
+        "duration_min": eta.duration_min,
+        "provider": eta.provider,
+    }
+
+
+@router.get("/customer/orders/{order_id}/route")
+async def my_customer_order_route(
+    order_id: str,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    """Live road polyline for the tracking map.
+
+    Returns route points from rider (or first store) through all pickup stores to drop.
+    Also includes ordered list of restaurants for multi-store orders.
+    """
+    from beanie import PydanticObjectId
+    from app.models.database import DeliveryPartner
+
+    order = await Order.find_one(
+        Order.order_id == order_id, Order.user_id == str(current_user.id)
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    store = await Store.get(order.store) if order.store else None
+    drop = order.restaurant_service.location if order.restaurant_service else None
+    drop_lat = drop.lat if drop else None
+    drop_lng = drop.lng if drop else None
+
+    restaurants = await _get_restaurants_for_order(order)
+
+    if not restaurants:
+        store_lat = store.lat if store else None
+        store_lng = store.lng if store else None
+        restaurants = [{"lat": store_lat, "lng": store_lng}] if store_lat and store_lng else []
+
+    if order.hall is not None and store is not None and store.lat is not None and store.lng is not None:
+        restaurants = [
+            {
+                "store_id": str(store.id),
+                "name": store.name,
+                "logo": store.logo,
+                "phone": store.phone,
+                "address": store.address,
+                "lat": store.lat,
+                "lng": store.lng,
+                "items": sum(item.quantity for item in order.items),
+            }
+        ]
+
+    rider_lat = order.rider_lat
+    rider_lng = order.rider_lng
+
+    stops = [
+        {"lat": r["lat"], "lng": r["lng"]}
+        for r in restaurants
+        if r.get("lat") is not None and r.get("lng") is not None
+    ]
+
+    first_lat = stops[0]["lat"] if stops else None
+    first_lng = stops[0]["lng"] if stops else None
+
+    if rider_lat is not None and rider_lng is not None:
+        start = (rider_lat, rider_lng)
+        start_kind = "rider"
+    elif first_lat is not None and first_lng is not None:
+        start = (first_lat, first_lng)
+        start_kind = "first_store"
+    else:
+        start = None
+        start_kind = None
+
+    payload = {
+        "start": start_kind,
+        "points": [],
+        "route_order": [],
+        "travelled": [],
+        "distance_km": None,
+        "duration_min": None,
+        "provider": None,
+        "rider_lat": rider_lat,
+        "rider_lng": rider_lng,
+        "store_lat": first_lat,
+        "store_lng": first_lng,
+        "drop_lat": drop_lat,
+        "drop_lng": drop_lng,
+        "restaurants": restaurants,
+    }
+
+    if rider_lat is not None and rider_lng is not None and stops:
+        try:
+            from app.services.route_service import optimize_stops
+            res = await optimize_stops(
+                stops, drop_lat or 0, drop_lng or 0, "eta", rider_lat, rider_lng
+            )
+            trav_stops = stops[:]
+            visited = []
+            for idx in res.order:
+                visited.append(trav_stops.pop(idx))
+            if visited:
+                travel_geo = await point_geometry(
+                    rider_lat, rider_lng, visited[0]["lat"], visited[0]["lng"]
+                )
+                payload["travelled"] = [
+                    [lat, lng] for lat, lng in travel_geo.points
+                ]
+                payload["route_order"] = list(res.order)
+        except Exception:
+            pass
+
+    if start is None or drop_lat is None or drop_lng is None:
+        return payload
+
+    if len(stops) == 1:
+        geo = await point_geometry(start[0], start[1], drop_lat, drop_lng)
+        payload["points"] = [[lat, lng] for lat, lng in geo.points]
+        payload["distance_km"] = geo.distance_km
+        payload["duration_min"] = geo.duration_min
+        payload["provider"] = geo.provider
+    else:
+        geo = await route_via_stops(
+            stops,
+            drop_lat,
+            drop_lng,
+            "eta",
+            rider_lat,
+            rider_lng,
+        )
+        payload["points"] = [[lat, lng] for lat, lng in geo.points]
+        payload["distance_km"] = geo.distance_km
+        payload["duration_min"] = geo.duration_min
+        payload["provider"] = geo.provider
+
+    return payload
+
+
+async def _get_restaurants_for_order(order: Order) -> list[dict]:
+    from beanie import PydanticObjectId
+
+    counters = {}
+    for item in order.items:
+        ctr = item.counter
+        if ctr is not None and str(ctr) not in counters:
+            counters[str(ctr)] = True
+    restaurants = []
+    for ctr_id in counters:
+        s = await Store.get(PydanticObjectId(ctr_id))
+        if s:
+            total_qty = sum(
+                item.quantity
+                for item in order.items
+                if item.counter and str(item.counter) == ctr_id
+            )
+            restaurants.append(
+                {
+                    "store_id": ctr_id,
+                    "name": s.name,
+                    "logo": s.logo,
+                    "phone": s.phone,
+                    "address": s.address,
+                    "lat": s.lat,
+                    "lng": s.lng,
+                    "items": total_qty,
+                }
+            )
+    return restaurants
+
+
+@router.get("/customer/orders/{order_id}/full")
+async def my_customer_order_full(
+    order_id: str,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    """Everything about one order: bill split, store card, rider card."""
+    from app.models.database import DeliveryPartner, Store
+
+    order = await Order.find_one(
+        Order.order_id == order_id, Order.user_id == str(current_user.id)
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    d = order.model_dump(mode="json")
+    d.pop("delivery_otp", None)
+    store = await Store.get(order.store) if order.store else None
+    d["store_card"] = (
+        {
+            "name": store.name,
+            "logo": store.logo,
+            "phone": store.phone,
+            "address": store.address,
+            "gstin": store.gstin,
+            "lat": store.lat,
+            "lng": store.lng,
+        }
+        if store
+        else None
+    )
+    rider = None
+    if order.delivery_partner_id:
+        p = await DeliveryPartner.get(order.delivery_partner_id)
+        if p is not None:
+            stats = await Order.aggregate(
+                [
+                    {
+                        "$match": {
+                            "delivery_partner_id": order.delivery_partner_id,
+                            "delivery_rating": {"$ne": None},
+                        }
+                    },
+                    {
+                        "$group": {
+                            "_id": None,
+                            "avg": {"$avg": "$delivery_rating"},
+                            "n": {"$sum": 1},
+                        }
+                    },
+                ]
+            ).to_list()
+            rating = round(float(stats[0]["avg"]), 1) if stats else None
+            rating_count = int(stats[0]["n"]) if stats else 0
+            rider = {
+                "name": p.name,
+                "phone": p.phone,
+                "image": p.profile_image,
+                "rating": rating,
+                "rating_count": rating_count,
+            }
+    d["rider"] = rider
+
+    from beanie import PydanticObjectId
+
+    restaurants = []
+    seen_counters = set()
+    
+    if order.hall is not None:
+        for item in order.items:
+            ctr = item.counter
+            if ctr is not None and str(ctr) not in seen_counters:
+                s = await Store.get(ctr)
+                if s:
+                    seen_counters.add(str(ctr))
+                    qty = sum(
+                        i.quantity
+                        for i in order.items
+                        if i.counter and str(i.counter) == str(ctr)
+                    )
+                    restaurants.append({
+                        "store_id": str(s.id),
+                        "name": s.name,
+                        "logo": s.logo,
+                        "phone": s.phone,
+                        "address": s.address,
+                        "lat": s.lat,
+                        "lng": s.lng,
+                        "items": qty,
+                    })
+    
+    if not restaurants and order.store is not None:
+        s = await Store.get(order.store)
+        if s:
+            total_items = sum(item.quantity for item in order.items)
+            restaurants.append({
+                "store_id": str(s.id),
+                "name": s.name,
+                "logo": s.logo,
+                "phone": s.phone,
+                "address": s.address,
+                "lat": s.lat,
+                "lng": s.lng,
+                "items": total_items,
+            })
+    
+    d["restaurants"] = restaurants
+    return d
+
+
+class RateOrderIn(BaseModel):
+    food: int | None = None
+    delivery: int | None = None
+
+
+@router.post("/customer/orders/{order_id}/rate")
+async def rate_customer_order(
+    order_id: str,
+    data: RateOrderIn,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    """Food stars -> store, delivery stars -> rider. Delivered only, once each."""
+    order = await Order.find_one(
+        Order.order_id == order_id, Order.user_id == str(current_user.id)
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status != "delivered":
+        raise HTTPException(status_code=400, detail="Rate after delivery")
+    changed = False
+    if data.food is not None:
+        if not 1 <= data.food <= 5:
+            raise HTTPException(status_code=400, detail="Stars 1-5")
+        if order.food_rating is not None:
+            raise HTTPException(status_code=400, detail="Food already rated")
+        order.food_rating = data.food
+        changed = True
+    if data.delivery is not None:
+        if not 1 <= data.delivery <= 5:
+            raise HTTPException(status_code=400, detail="Stars 1-5")
+        if order.delivery_rating is not None:
+            raise HTTPException(status_code=400, detail="Delivery already rated")
+        order.delivery_rating = data.delivery
+        changed = True
+    if not changed:
+        raise HTTPException(status_code=400, detail="Nothing to rate")
+    await order.save()
+    from app.api.v1.customer import invalidate_customer_cache
+
+    invalidate_customer_cache()
+    return {"food_rating": order.food_rating, "delivery_rating": order.delivery_rating}
+
+
+class RateItemIn(BaseModel):
+    item_id: str
+    stars: int
+
+
+class RateItemsIn(BaseModel):
+    ratings: list[RateItemIn]
+
+
+@router.post("/customer/orders/{order_id}/rate-items")
+async def rate_order_items(
+    order_id: str,
+    data: RateItemsIn,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    """Stars per dish. Delivered only, once per line. Averages on the menu."""
+    from beanie import PydanticObjectId
+
+    from app.models.database import MenuItem
+
+    order = await Order.find_one(
+        Order.order_id == order_id, Order.user_id == str(current_user.id)
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status != "delivered":
+        raise HTTPException(status_code=400, detail="Rate after delivery")
+    if not data.ratings:
+        raise HTTPException(status_code=400, detail="Nothing to rate")
+    seen: set[str] = set()
+    for r in data.ratings:
+        if not 1 <= r.stars <= 5:
+            raise HTTPException(status_code=400, detail="Stars 1-5")
+        if r.item_id in seen:
+            raise HTTPException(status_code=400, detail="Dish twice in one go")
+        seen.add(r.item_id)
+    done: list[dict] = []
+    for r in data.ratings:
+        lines = [ln for ln in (order.items or []) if ln.item_id == r.item_id and not ln.rated]
+        if not lines:
+            continue
+        for ln in lines:
+            ln.rated = True
+            ln.rating_stars = r.stars
+        owner_store = lines[0].counter or order.store
+        menu = None
+        if PydanticObjectId.is_valid(r.item_id):
+            got = await MenuItem.get(r.item_id)
+            if got is not None and (not owner_store or got.store == owner_store):
+                menu = got
+        if menu is not None:
+            menu.rating_total = round(float(menu.rating_total or 0) + r.stars, 2)
+            menu.rating_count = int(menu.rating_count or 0) + 1
+            await menu.save()
+            avg = round(float(menu.rating_total) / menu.rating_count, 1)
+        else:
+            avg = float(r.stars)
+        done.append({"item_id": r.item_id, "stars": r.stars, "avg": avg})
+    if not done:
+        raise HTTPException(status_code=400, detail="Already rated")
+    await order.save()
+    from app.api.v1.customer import invalidate_customer_cache
+
+    invalidate_customer_cache()
+    return {"rated": done}
 
 
 @router.get("/customer/me", response_model=UserResponse)
@@ -817,6 +1492,7 @@ def _address_to_response(a: CustomerAddress) -> CustomerAddressResponse:
     return CustomerAddressResponse(
         id=str(a.id),
         label=a.label,
+        receiver_name=a.receiver_name,
         flat=a.flat,
         address=a.address,
         landmark=a.landmark,
@@ -846,6 +1522,7 @@ async def add_customer_address(
     item = CustomerAddress(
         user_id=current_user.id,
         label=data.label,
+        receiver_name=data.receiver_name,
         flat=data.flat,
         address=data.address,
         landmark=data.landmark,
@@ -873,3 +1550,19 @@ async def delete_customer_address(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Address not found")
     await item.delete()
     return None
+
+@router.get("/customer/search-area")
+async def search_area(
+    q: str = "",
+    current_user: User = Depends(require_roles("customer")),
+):
+    return await places_service.search_places(q)
+
+
+@router.get("/customer/reverse-geocode")
+async def reverse_geocode(
+    lat: float,
+    lng: float,
+    current_user: User = Depends(require_roles("customer")),
+):
+    return await places_service.reverse_geocode(lat, lng)

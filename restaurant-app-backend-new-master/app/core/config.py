@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     phonepe_tsp_client_version: int = 1
     phonepe_tsp_client_secret: str = ""
     phonepe_tsp_platform_mid: str = ""
+    # Multi-store routing. OSRM demo is fine for dev; set a self-hosted URL
+    # in production. Google wins when its key is present.
+    osrm_base_url: str = "https://router.project-osrm.org"
+    google_maps_api_key: str = ""
 
 
 @lru_cache

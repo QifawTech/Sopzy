@@ -16,7 +16,7 @@ L.Marker.prototype.options.icon = L.icon({
   shadowSize: [41, 41],
 });
 
-// Clean, free (no API key) basemap style. The OSM/CARTO credit is license-required.
-export const CARTO_TILE_URL = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
-export const CARTO_ATTRIBUTION = "&copy; OpenStreetMap &copy; CARTO";
-export const CARTO_SUBDOMAINS = "abcd";
+// Keyless OpenStreetMap basemap. The OSM credit is license-required.
+export const CARTO_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+export const CARTO_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+export const CARTO_SUBDOMAINS = "abc";

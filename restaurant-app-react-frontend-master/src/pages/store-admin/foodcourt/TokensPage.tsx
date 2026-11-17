@@ -42,6 +42,7 @@ export default function TokensPage() {
     <div className="space-y-4">
       <Breadcrumb items={[{ label: hallName }, { label: "Orders" }]} />
       <h1 className="text-2xl font-semibold text-heading">Orders ({paid.length})</h1>
+
       {pending.length > 0 && (
         <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-xl space-y-2">
           <p className="text-sm font-bold text-heading">Waiting payment ({pending.length})</p>

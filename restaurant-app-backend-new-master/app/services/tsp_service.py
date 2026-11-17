@@ -85,6 +85,13 @@ async def create_payment(
                     "type": "PG_CHECKOUT",
                     "merchantUrls": {"redirectUrl": redirect_url},
                 },
+                "paymentModeConfig": {
+                    "enabledPaymentModes": [
+                        {"type": "UPI_COLLECT"},
+                        {"type": "UPI_INTENT"},
+                        {"type": "UPI_QR"},
+                    ],
+                },
             },
         )
     if r.status_code != 200:

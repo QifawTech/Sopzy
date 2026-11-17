@@ -30,9 +30,21 @@ export default function OrderDetailPage() {
 
   const gstAmount = order.gst_amount ?? 0;
   const deliveryFee = order.delivery_fee ?? 0;
-  const gstAdds = gstAmount > 0 && !order.gst_inclusive;
-  const showBreakdown = gstAdds || deliveryFee > 0;
-  const inclGstNote = gstAmount > 0 && !!order.gst_inclusive;
+  const gstShown = gstAmount > 0;
+  const netSubtotal = order.gst_inclusive
+    ? (order.subtotal ?? order.order_total) - gstAmount
+    : (order.subtotal ?? order.order_total);
+  const cgstAmount = order.cgst_amount ?? gstAmount / 2;
+  const sgstAmount = order.sgst_amount ?? gstAmount - cgstAmount;
+  const gstExempt = !!order.gst_exempt;
+  const showBreakdown = gstShown || deliveryFee > 0 || gstExempt;
+  const gstin = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("store") || "{}").gstin || "";
+    } catch {
+      return "";
+    }
+  })();
   const canRefund = order.payment_status === "paid" && !["cancelled", "rejected"].includes(order.status);
 
   const refundKey = (itemId: string, variant?: string | null) => `${itemId}|${variant ?? ""}`;
@@ -156,12 +168,24 @@ export default function OrderDetailPage() {
                 <>
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-subtle">Subtotal</span>
-                    <span className="text-sm font-medium text-heading">{formatCurrency(order.subtotal ?? order.order_total)}</span>
+                    <span className="text-sm font-medium text-heading">{formatCurrency(netSubtotal)}</span>
                   </div>
-                  {gstAdds && (
+                  {gstShown && (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-sm text-subtle">{order.gst_inclusive ? "Incl. CGST" : "CGST"} ({(order.gst_percent ?? 0) / 2}%)</span>
+                        <span className="text-sm font-medium text-heading">{formatCurrency(cgstAmount)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-sm text-subtle">{order.gst_inclusive ? "Incl. SGST" : "SGST"} ({(order.gst_percent ?? 0) / 2}%)</span>
+                        <span className="text-sm font-medium text-heading">{formatCurrency(sgstAmount)}</span>
+                      </div>
+                    </>
+                  )}
+                  {gstExempt && (
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-subtle">GST ({order.gst_percent ?? 0}%)</span>
-                      <span className="text-sm font-medium text-heading">{formatCurrency(gstAmount)}</span>
+                      <span className="text-sm text-subtle">GST</span>
+                      <span className="text-sm font-medium text-heading">Exempt</span>
                     </div>
                   )}
                   {deliveryFee > 0 && (
@@ -176,9 +200,7 @@ export default function OrderDetailPage() {
                 <span className="text-sm font-semibold text-heading">Grand Total</span>
                 <span className="text-xl font-bold text-heading">{formatCurrency(order.order_total)}</span>
               </div>
-              {inclGstNote && (
-                <p className="text-xs text-subtle">Incl. GST ({order.gst_percent ?? 0}%): {formatCurrency(gstAmount)}</p>
-              )}
+              {gstin && <p className="text-xs text-subtle">GSTIN: {gstin}</p>}
             </div>
           </div>
 

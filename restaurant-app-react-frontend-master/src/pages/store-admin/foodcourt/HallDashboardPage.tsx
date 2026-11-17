@@ -64,9 +64,10 @@ export default function HallDashboardPage() {
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {[
           { label: "Bills", value: String(data?.bills ?? 0) },
+          { label: "App orders", value: String(data?.app_orders ?? 0) },
           { label: "Total", value: `Rs. ${data?.total ?? 0}` },
           { label: "Hall cut", value: `Rs. ${data?.hall_cut ?? 0}` },
           { label: "To counters", value: `Rs. ${data?.counters_pay ?? 0}` },

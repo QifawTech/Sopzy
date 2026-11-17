@@ -3,6 +3,7 @@ import '../../data/datasources/api_client.dart';
 import '../../data/datasources/order_datasource.dart';
 import '../../data/datasources/remote_datasources.dart';
 import '../../data/datasources/voice_token_datasource.dart';
+import '../../data/datasources/wishlist_datasource.dart';
 import '../../data/repositories/repository_impl.dart';
 import '../../domain/repositories/repositories.dart';
 import '../../domain/usecases/usecases.dart';
@@ -11,6 +12,7 @@ import '../../presentation/blocs/cart/cart_bloc.dart';
 import '../../presentation/blocs/order/order_bloc.dart';
 import '../../presentation/blocs/home/home_bloc.dart';
 import '../../presentation/blocs/store/store_bloc.dart';
+import '../../presentation/blocs/wishlist/wishlist_store.dart';
 
 final sl = GetIt.instance;
 
@@ -25,6 +27,8 @@ void initDependencies() {
   // The voice token call does not use ApiClient: it goes to the voice platform,
   // not to Sopzy, so it shares neither the base URL nor the JWT refresh logic.
   sl.registerLazySingleton<VoiceTokenDataSource>(() => VoiceTokenDataSource());
+  sl.registerLazySingleton<WishlistRemoteDataSource>(() => WishlistRemoteDataSource(sl()));
+  sl.registerLazySingleton<WishlistStore>(() => WishlistStore(sl()));
 
   // Repositories
   sl.registerLazySingleton<StoreRepository>(() => StoreRepositoryImpl(sl()));

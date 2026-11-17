@@ -22,6 +22,7 @@ export function AddItemDialog({ isOpen, onClose, storeId, categories, onSuccess,
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState(true);
+  const [isVeg, setIsVeg] = useState(true);
   const [imageUrl, setImageUrl] = useState("");
   const [variants, setVariants] = useState<{ name: string; price: string }[]>([]);
   const [addOns, setAddOns] = useState<{ name: string; price: string }[]>([]);
@@ -58,13 +59,14 @@ export function AddItemDialog({ isOpen, onClose, storeId, categories, onSuccess,
         store: storeId,
         ...(isRestaurant ? { variants: toVariants(variants), add_ons: toAddOns(addOns) } : {}),
         free_delivery: freeDelivery,
+        is_veg: isVeg,
         offer_type: offerOn ? "percent" : "none",
         discount_percent: offerOn ? Math.min(90, Math.max(0, parseFloat(discountPct) || 0)) : 0,
       });
       toast.success("Item added successfully");
       onSuccess();
       onClose();
-      setName(""); setPrice(""); setCategory(""); setDescription(""); setStatus(true); setImageUrl(""); setVariants([]); setAddOns([]); setFreeDelivery(false); setOfferOn(false); setDiscountPct("");
+      setName(""); setPrice(""); setCategory(""); setDescription(""); setStatus(true); setIsVeg(true); setImageUrl(""); setVariants([]); setAddOns([]); setFreeDelivery(false); setOfferOn(false); setDiscountPct("");
     } catch {
       toast.error("Failed to add item");
     } finally {
@@ -106,6 +108,10 @@ export function AddItemDialog({ isOpen, onClose, storeId, categories, onSuccess,
           <div className="flex items-center gap-2">
             <input type="checkbox" id="item-status" checked={status} onChange={(e) => setStatus(e.target.checked)} className="w-4 h-4" />
             <label htmlFor="item-status" className="text-sm text-heading">Active</label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input type="checkbox" id="item-veg" checked={isVeg} onChange={(e) => setIsVeg(e.target.checked)} className="w-4 h-4 accent-green-600" />
+            <label htmlFor="item-veg" className="text-sm text-heading">Veg (off = non-veg)</label>
           </div>
           <div className="border border-card-border rounded-lg p-3 space-y-3">
             <p className="text-sm font-medium text-heading">Online offers <span className="text-xs font-normal text-subtle">(app only, POS ignores)</span></p>

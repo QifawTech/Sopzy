@@ -10,6 +10,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.api.v1 import (
+    ads,
     auth,
     banners,
     cafe,
@@ -24,6 +25,8 @@ from app.api.v1 import (
     payments,
     plans,
     quotes,
+    referrals,
+    settlements,
     shop_guest,
     staff,
     store,
@@ -33,22 +36,28 @@ from app.api.v1 import (
     uploads,
     voice_agent,
     wallet,
+    wishlist,
     ws,
 )
 from app.core.config import get_settings
 from app.models.database import (
+    Ad,
     Banner,
     Coupon,
     CustomerAddress,
+    DeliveryTrip,
     GlobalCategory,
     HallBill,
     ScratchCard,
     WalletTxn,
     DeliveryPartner,
     PlatformSettings,
+    RiderReferral,
+    Settlement,
     MenuCategory,
     MenuItem,
     Order,
+    OrderGroup,
     PaymentConfig,
     Quote,
     StorePage,
@@ -59,6 +68,7 @@ from app.models.database import (
     User,
 )
 from app.models.database import Store as StoreModel
+from app.models.database import Wishlist as WishlistModel
 
 
 @asynccontextmanager
@@ -77,6 +87,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database=db,  # type: ignore[arg-type]
         document_models=[
             User,
+            Ad,
             StoreModel,
             MenuItem,
             MenuCategory,
@@ -93,10 +104,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             TspPayment,
             DeliveryPartner,
             CustomerAddress,
+            OrderGroup,
+            DeliveryTrip,
             ScratchCard,
             WalletTxn,
             Coupon,
             PlatformSettings,
+            RiderReferral,
+            Settlement,
+            WishlistModel,
         ],
     )
 
@@ -149,9 +165,12 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_handler)  # type: ignore
 app.add_middleware(SlowAPIMiddleware)
 
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
+app.include_router(ads.router, prefix="/api/v1", tags=["ads"])
 app.include_router(banners.router, prefix="/api/v1", tags=["banners"])
 app.include_router(customer_auth.router, prefix="/api/v1", tags=["customer-delivery"])
 app.include_router(delivery.router, prefix="/api/v1", tags=["delivery"])
+app.include_router(referrals.router, prefix="/api/v1", tags=["referrals"])
+app.include_router(settlements.router, prefix="/api/v1", tags=["settlements"])
 app.include_router(foodcourt.router, prefix="/api/v1", tags=["food-court"])
 app.include_router(global_categories.router, prefix="/api/v1", tags=["global-categories"])
 app.include_router(customer.router, prefix="/api/v1", tags=["customer-search"])
@@ -169,6 +188,7 @@ app.include_router(tsp.router, prefix="/api/v1", tags=["tsp"])
 app.include_router(theatre_screens.router, prefix="/api/v1", tags=["theatre-screens"])
 app.include_router(uploads.router, prefix="/api/v1", tags=["uploads"])
 app.include_router(wallet.router, prefix="/api/v1", tags=["wallet"])
+app.include_router(wishlist.router, prefix="/api/v1", tags=["wishlist"])
 app.include_router(cafe.router, prefix="/api/v1/cafe", tags=["cafe"])
 app.include_router(voice_agent.router, prefix="/api/v1", tags=["voice-agent"])
 app.include_router(ws.router)

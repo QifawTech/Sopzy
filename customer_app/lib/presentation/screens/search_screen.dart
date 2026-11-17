@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../core/config/veg_preference.dart';
 import '../../core/di/injection.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_image.dart';
@@ -8,6 +9,10 @@ import '../../domain/entities/entities.dart';
 import '../../domain/usecases/usecases.dart';
 import 'item_detail_screen.dart';
 import 'store_screen.dart';
+import '../widgets/add_to_cart_button.dart';
+import '../widgets/rating_badge.dart';
+import '../widgets/veg_mark.dart';
+import '../widgets/wishlist_heart.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -129,7 +134,10 @@ class _SearchScreenState extends State<SearchScreen> {
         child: Text('Type and press enter to search', style: TextStyle(color: AppColors.subtle)),
       );
     }
-    if (results.stores.isEmpty && results.items.isEmpty && results.categories.isEmpty) {
+    final items = results.items
+        .where((i) => VegPreference.matches(i.isVeg))
+        .toList();
+    if (results.stores.isEmpty && items.isEmpty) {
       return Center(
         child: Text('No results for "$_lastQuery"', style: const TextStyle(color: AppColors.subtle)),
       );
@@ -164,7 +172,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
               )),
         ],
-        if (results.items.isNotEmpty) ...[
+        if (items.isNotEmpty) ...[
           const _SectionTitle('Dishes'),
           GridView.builder(
             shrinkWrap: true,
@@ -175,23 +183,12 @@ class _SearchScreenState extends State<SearchScreen> {
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
             ),
-            itemCount: results.items.length,
+            itemCount: items.length,
             itemBuilder: (_, index) {
-              final i = results.items[index];
+              final i = items[index];
               return _DishGridCard(item: i);
             },
           ),
-        ],
-        if (results.categories.isNotEmpty) ...[
-          const _SectionTitle('Categories'),
-          ...results.categories.map((c) => Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  leading: const Icon(Icons.category, color: AppColors.coral),
-                  title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: c.description != null ? Text(c.description!) : null,
-                ),
-              )),
         ],
       ],
     );
@@ -204,6 +201,7 @@ class _DishGridCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sid = item.store ?? item.counterId ?? '';
     return GestureDetector(
       onTap: () {
         final store = item.store ?? '';
@@ -253,6 +251,17 @@ class _DishGridCard extends StatelessWidget {
                               '${item.discountPercent.toStringAsFixed(0)}% OFF',
                           color: AppColors.navy),
                     ),
+                  Positioned(
+                    right: 4,
+                    bottom: 4,
+                    child: WishlistHeart(itemId: item.id),
+                  ),
+                  if (item.rating != null)
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: RatingBadge(rating: item.rating!),
+                    ),
                 ],
               ),
             ),
@@ -261,13 +270,21 @@ class _DishGridCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navy)),
+                  Row(
+                    children: [
+                      VegMark(isVeg: item.isVeg, size: 14),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.navy)),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 2),
                   if ((item.storeName ?? '').isNotEmpty)
                     Row(
@@ -298,21 +315,36 @@ class _DishGridCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      if (item.discountPercent > 0)
-                        Text('Rs. ${item.price.toStringAsFixed(0)}',
-                            style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.subtle,
-                                decoration:
-                                    TextDecoration.lineThrough)),
-                      if (item.discountPercent > 0)
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (item.discountPercent > 0)
+                                Text('Rs. ${item.price.toStringAsFixed(0)}',
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.subtle,
+                                        decoration:
+                                            TextDecoration.lineThrough)),
+                              if (item.discountPercent > 0)
+                                const SizedBox(width: 6),
+                              Text(
+                                  'Rs. ${item.effectivePrice.toStringAsFixed(0)}',
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      color: AppColors.coral,
+                                      fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (sid.isNotEmpty) ...[
                         const SizedBox(width: 6),
-                      Text(
-                          'Rs. ${item.effectivePrice.toStringAsFixed(0)}',
-                          style: const TextStyle(
-                              fontSize: 14,
-                              color: AppColors.coral,
-                              fontWeight: FontWeight.w700)),
+                        AddToCartButton(item: item, storeId: sid),
+                      ],
                     ],
                   ),
                 ],

@@ -16,6 +16,8 @@ class StoreRepositoryImpl implements StoreRepository {
     lat: m.lat, lng: m.lng,
     custBase: m.custBase, custPerKm: m.custPerKm, custFreeKm: m.custFreeKm,
     gstEnabled: m.gstEnabled, gstPercent: m.gstPercent, gstInclusive: m.gstInclusive,
+    rating: m.rating, prepEta: m.prepEta, ratingCount: m.ratingCount,
+    cuisines: m.cuisines, forTwo: m.forTwo, maxOff: m.maxOff, pureVeg: m.pureVeg,
   );
 
   Category _mapCategory(CategoryModel m) => Category(
@@ -27,7 +29,7 @@ class StoreRepositoryImpl implements StoreRepository {
     price: m.price, image: m.image, category: m.category,
     categoryName: m.categoryName,
     store: m.store, storeName: m.storeName, storeLogo: m.storeLogo,
-    counterId: m.counterId, counterName: m.counterName, counterLogo: m.counterLogo, hall: m.hall,
+    counterId: m.counterId, counterName: m.counterName, counterLogo: m.counterLogo, hall: m.hall, isVeg: m.isVeg, rating: m.rating, ratingCount: m.ratingCount,
     isAvailable: m.isAvailable, isCombo: m.isCombo,
     freeDelivery: m.freeDelivery, discountPercent: m.discountPercent,
     offerType: m.offerType, bogoBuyX: m.bogoBuyX, bogoGetY: m.bogoGetY,
@@ -116,7 +118,8 @@ class AuthRepositoryImpl implements AuthRepository {
       _mapProfile(await remote.updateProfile(name: name, phone: phone, profileImage: profileImage));
 
   CustomerAddress _mapAddress(CustomerAddressModel m) => CustomerAddress(
-    id: m.id, label: m.label, flat: m.flat, address: m.address,
+    id: m.id, label: m.label, receiverName: m.receiverName,
+    flat: m.flat, address: m.address,
     landmark: m.landmark, phone: m.phone, lat: m.lat, lng: m.lng,
   );
 
@@ -125,8 +128,8 @@ class AuthRepositoryImpl implements AuthRepository {
       (await remote.getAddresses()).map(_mapAddress).toList();
 
   @override
-  Future<CustomerAddress> addAddress({required String label, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng}) async =>
-      _mapAddress(await remote.addAddress(label: label, flat: flat, address: address, landmark: landmark, phone: phone, lat: lat, lng: lng));
+  Future<CustomerAddress> addAddress({required String label, String? receiverName, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng}) async =>
+      _mapAddress(await remote.addAddress(label: label, receiverName: receiverName, flat: flat, address: address, landmark: landmark, phone: phone, lat: lat, lng: lng));
 
   @override
   Future<void> deleteAddress(String id) => remote.deleteAddress(id);

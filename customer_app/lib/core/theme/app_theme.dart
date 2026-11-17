@@ -26,6 +26,7 @@ class AppTheme {
       ),
       scaffoldBackgroundColor: AppColors.white,
       textTheme: GoogleFonts.plusJakartaSansTextTheme(),
+      fontFamily: GoogleFonts.plusJakartaSans().fontFamily,
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.white,
         foregroundColor: AppColors.navy,

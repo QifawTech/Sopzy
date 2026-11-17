@@ -95,6 +95,7 @@ async def create_store(
         admin_username=store_data.admin_username,
         admin_password=encrypted_password,
         status=store_data.status,
+        pos_enabled=store_data.pos_enabled,
         lat=store_data.lat,
         lng=store_data.lng,
         created_at=now,

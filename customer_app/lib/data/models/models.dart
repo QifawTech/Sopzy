@@ -16,6 +16,14 @@ class StoreModel {
   final bool gstEnabled;
   final double gstPercent;
   final bool gstInclusive;
+  final bool gstExempt;
+  final double? rating;
+  final int? ratingCount;
+  final List<String> cuisines;
+  final int? forTwo;
+  final int? maxOff;
+  final bool pureVeg;
+  final String? prepEta;
 
   StoreModel({
     required this.id,
@@ -35,6 +43,14 @@ class StoreModel {
     this.gstEnabled = false,
     this.gstPercent = 0,
     this.gstInclusive = false,
+    this.gstExempt = false,
+    this.rating,
+    this.ratingCount,
+    this.cuisines = const [],
+    this.forTwo,
+    this.maxOff,
+    this.pureVeg = false,
+    this.prepEta,
   });
 
   factory StoreModel.fromJson(Map<String, dynamic> json) => StoreModel(
@@ -55,6 +71,16 @@ class StoreModel {
     gstEnabled: json['gst_enabled'] as bool? ?? false,
     gstPercent: (json['gst_percent'] as num?)?.toDouble() ?? 0,
     gstInclusive: json['gst_inclusive'] as bool? ?? false,
+    gstExempt: json['gst_exempt'] as bool? ?? false,
+    rating: (json['rating'] as num?)?.toDouble(),
+    ratingCount: (json['rating_count'] as num?)?.toInt(),
+    cuisines: ((json['cuisines'] as List?) ?? [])
+        .map((e) => e.toString())
+        .toList(),
+    forTwo: (json['for_two'] as num?)?.toInt(),
+    maxOff: (json['max_off'] as num?)?.toInt(),
+    pureVeg: (json['pure_veg'] as bool?) ?? false,
+    prepEta: json['prep_eta'] as String?,
   );
 }
 
@@ -64,7 +90,12 @@ class CategoryModel {
   final String? description;
   final String? image;
 
-  CategoryModel({required this.id, required this.name, this.description, this.image});
+  CategoryModel({
+    required this.id,
+    required this.name,
+    this.description,
+    this.image,
+  });
 
   factory CategoryModel.fromJson(Map<String, dynamic> json) => CategoryModel(
     id: json['_id']?.toString() ?? '',
@@ -95,10 +126,11 @@ class ItemOptionModel {
 
   ItemOptionModel({required this.name, required this.price});
 
-  factory ItemOptionModel.fromJson(Map<String, dynamic> json) => ItemOptionModel(
-    name: json['name']?.toString() ?? '',
-    price: (json['price'] as num?)?.toDouble() ?? 0.0,
-  );
+  factory ItemOptionModel.fromJson(Map<String, dynamic> json) =>
+      ItemOptionModel(
+        name: json['name']?.toString() ?? '',
+        price: (json['price'] as num?)?.toDouble() ?? 0.0,
+      );
 }
 
 class MenuItemModel {
@@ -125,6 +157,9 @@ class MenuItemModel {
   final String? counterName;
   final String? counterLogo;
   final String? hall;
+  final bool isVeg;
+  final double? rating;
+  final int? ratingCount;
 
   MenuItemModel({
     required this.id,
@@ -150,37 +185,51 @@ class MenuItemModel {
     this.counterName,
     this.counterLogo,
     this.hall,
+    this.isVeg = true,
+    this.rating,
+    this.ratingCount,
   });
 
-  factory MenuItemModel.fromJson(Map<String, dynamic> json) => MenuItemModel(
-    id: json['_id']?.toString() ?? '',
-    name: json['name']?.toString() ?? '',
-    description: json['description'] as String?,
-    price: (json['price'] as num?)?.toDouble() ?? 0.0,
-    image: json['image'] as String?,
-    category: json['category']?.toString(),
-    categoryName: json['category_name'] as String?,
-    store: json['store']?.toString(),
-    storeName: json['store_name']?.toString(),
-    storeLogo: json['store_logo'] as String?,
-    isAvailable: json['is_available'] as bool? ?? true,
-    isCombo: json['is_combo'] as bool? ?? false,
-    freeDelivery: json['free_delivery'] as bool? ?? false,
-    discountPercent: (json['discount_percent'] as num?)?.toDouble() ?? 0.0,
-    offerType: json['offer_type']?.toString() ?? 'none',
-    bogoBuyX: (json['bogo_buy_x'] as num?)?.toInt() ?? 0,
-    bogoGetY: (json['bogo_get_y'] as num?)?.toInt() ?? 0,
-    variants: (json['variants'] as List? ?? [])
-        .map((e) => ItemOptionModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    addOns: (json['add_ons'] as List? ?? [])
-        .map((e) => ItemOptionModel.fromJson(e as Map<String, dynamic>))
-        .toList(),
-    counterId: json['counter_id']?.toString(),
-    counterName: json['counter_name']?.toString(),
-    counterLogo: json['counter_logo'] as String?,
-    hall: json['hall']?.toString(),
-  );
+  factory MenuItemModel.fromJson(Map<String, dynamic> json) {
+    final rc = (json['rating_count'] as num?)?.toInt() ?? 0;
+    final rt = (json['rating_total'] as num?)?.toDouble() ?? 0;
+    var rating = (json['rating'] as num?)?.toDouble();
+    if (rating == null && rc > 0) {
+      rating = double.parse((rt / rc).toStringAsFixed(1));
+    }
+    return MenuItemModel(
+      id: json['_id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      description: json['description'] as String?,
+      price: (json['price'] as num?)?.toDouble() ?? 0.0,
+      image: json['image'] as String?,
+      category: json['category']?.toString(),
+      categoryName: json['category_name'] as String?,
+      store: json['store']?.toString(),
+      storeName: json['store_name']?.toString(),
+      storeLogo: json['store_logo'] as String?,
+      isAvailable: json['is_available'] as bool? ?? true,
+      isCombo: json['is_combo'] as bool? ?? false,
+      freeDelivery: json['free_delivery'] as bool? ?? false,
+      discountPercent: (json['discount_percent'] as num?)?.toDouble() ?? 0.0,
+      offerType: json['offer_type']?.toString() ?? 'none',
+      bogoBuyX: (json['bogo_buy_x'] as num?)?.toInt() ?? 0,
+      bogoGetY: (json['bogo_get_y'] as num?)?.toInt() ?? 0,
+      variants: (json['variants'] as List? ?? [])
+          .map((e) => ItemOptionModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      addOns: (json['add_ons'] as List? ?? [])
+          .map((e) => ItemOptionModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      counterId: json['counter_id']?.toString(),
+      counterName: json['counter_name']?.toString(),
+      counterLogo: json['counter_logo'] as String?,
+      hall: json['hall']?.toString(),
+      isVeg: (json['is_veg'] as bool?) ?? true,
+      rating: rating,
+      ratingCount: rc > 0 ? rc : null,
+    );
+  }
 }
 
 class SearchResultsModel {
@@ -188,13 +237,24 @@ class SearchResultsModel {
   final List<MenuItemModel> items;
   final List<CategoryModel> categories;
 
-  SearchResultsModel({required this.stores, required this.items, required this.categories});
+  SearchResultsModel({
+    required this.stores,
+    required this.items,
+    required this.categories,
+  });
 
-  factory SearchResultsModel.fromJson(Map<String, dynamic> json) => SearchResultsModel(
-    stores: (json['stores'] as List? ?? []).map((e) => StoreModel.fromJson(e as Map<String, dynamic>)).toList(),
-    items: (json['items'] as List? ?? []).map((e) => MenuItemModel.fromJson(e as Map<String, dynamic>)).toList(),
-    categories: (json['categories'] as List? ?? []).map((e) => CategoryModel.fromJson(e as Map<String, dynamic>)).toList(),
-  );
+  factory SearchResultsModel.fromJson(Map<String, dynamic> json) =>
+      SearchResultsModel(
+        stores: (json['stores'] as List? ?? [])
+            .map((e) => StoreModel.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        items: (json['items'] as List? ?? [])
+            .map((e) => MenuItemModel.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        categories: (json['categories'] as List? ?? [])
+            .map((e) => CategoryModel.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
 }
 
 class CustomerProfileModel {
@@ -214,19 +274,21 @@ class CustomerProfileModel {
     this.profileImage,
   });
 
-  factory CustomerProfileModel.fromJson(Map<String, dynamic> json) => CustomerProfileModel(
-    id: json['id']?.toString() ?? '',
-    email: json['email']?.toString() ?? '',
-    username: json['username']?.toString() ?? '',
-    name: json['name']?.toString(),
-    phone: json['phone']?.toString(),
-    profileImage: json['profile_image'] as String?,
-  );
+  factory CustomerProfileModel.fromJson(Map<String, dynamic> json) =>
+      CustomerProfileModel(
+        id: json['id']?.toString() ?? '',
+        email: json['email']?.toString() ?? '',
+        username: json['username']?.toString() ?? '',
+        name: json['name']?.toString(),
+        phone: json['phone']?.toString(),
+        profileImage: json['profile_image'] as String?,
+      );
 }
 
 class CustomerAddressModel {
   final String id;
   final String label;
+  final String? receiverName;
   final String? flat;
   final String address;
   final String? landmark;
@@ -237,6 +299,7 @@ class CustomerAddressModel {
   CustomerAddressModel({
     required this.id,
     required this.label,
+    this.receiverName,
     this.flat,
     required this.address,
     this.landmark,
@@ -245,16 +308,18 @@ class CustomerAddressModel {
     required this.lng,
   });
 
-  factory CustomerAddressModel.fromJson(Map<String, dynamic> json) => CustomerAddressModel(
-    id: json['id']?.toString() ?? '',
-    label: json['label']?.toString() ?? 'home',
-    flat: json['flat']?.toString(),
-    address: json['address']?.toString() ?? '',
-    landmark: json['landmark']?.toString(),
-    phone: json['phone']?.toString(),
-    lat: (json['lat'] as num?)?.toDouble() ?? 0.0,
-    lng: (json['lng'] as num?)?.toDouble() ?? 0.0,
-  );
+  factory CustomerAddressModel.fromJson(Map<String, dynamic> json) =>
+      CustomerAddressModel(
+        id: json['id']?.toString() ?? '',
+        label: json['label']?.toString() ?? 'home',
+        receiverName: json['receiver_name']?.toString(),
+        flat: json['flat']?.toString(),
+        address: json['address']?.toString() ?? '',
+        landmark: json['landmark']?.toString(),
+        phone: json['phone']?.toString(),
+        lat: (json['lat'] as num?)?.toDouble() ?? 0.0,
+        lng: (json['lng'] as num?)?.toDouble() ?? 0.0,
+      );
 }
 
 class BannerModel {
@@ -290,5 +355,54 @@ class BannerModel {
     storeName: json['store_name'] as String?,
     storeLogo: json['store_logo'] as String?,
     menuItem: json['menu_item']?.toString(),
+  );
+}
+
+class PopupAdModel {
+  final String id;
+  final String mediaType;
+  final String mediaUrl;
+  final String title;
+
+  PopupAdModel({
+    required this.id,
+    required this.mediaType,
+    required this.mediaUrl,
+    required this.title,
+  });
+
+  factory PopupAdModel.fromJson(Map<String, dynamic> json) => PopupAdModel(
+    id: (json['_id'] ?? json['id'])?.toString() ?? '',
+    mediaType: json['media_type']?.toString() ?? 'image',
+    mediaUrl: json['media_url']?.toString() ?? '',
+    title: json['title']?.toString() ?? '',
+  );
+}
+
+class WishlistModel {
+  final List<MenuItemModel> items;
+  final List<StoreModel> stores;
+
+  WishlistModel({required this.items, required this.stores});
+
+  factory WishlistModel.fromJson(Map<String, dynamic> json) => WishlistModel(
+    items: (json['items'] as List? ?? [])
+        .map((e) => MenuItemModel.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    stores: (json['stores'] as List? ?? [])
+        .map((e) => StoreModel.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
+}
+
+class TopItemModel {
+  final MenuItemModel item;
+  final int orderedQty;
+
+  TopItemModel({required this.item, required this.orderedQty});
+
+  factory TopItemModel.fromJson(Map<String, dynamic> json) => TopItemModel(
+    item: MenuItemModel.fromJson(json),
+    orderedQty: (json['ordered_qty'] as num?)?.toInt() ?? 0,
   );
 }

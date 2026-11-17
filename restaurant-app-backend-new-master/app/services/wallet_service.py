@@ -224,6 +224,45 @@ async def apply_wallet(customer: User, amount: float, order: Order) -> float:
     return use
 
 
+async def apply_wallet_to_group(
+    customer: User, amount: float, group_id: str, group_oid: PydanticObjectId
+) -> float:
+    """Debit wallet once for a whole multi-store group."""
+    now = datetime.now(UTC)
+    oid = _customer_oid(customer)
+    await sweep_expired_lots(oid, now)
+    want = round(max(0.0, float(amount or 0.0)), 2)
+    if want <= 0:
+        return 0.0
+    lots = await WalletTxn.find(
+        WalletTxn.customer == oid,
+        WalletTxn.remaining > 0,
+    ).sort("+created_at").to_list()
+    lots = [l for l in lots if l.kind in ("credit", "refund_in")]
+    available = round(sum(float(l.remaining or 0.0) for l in lots), 2)
+    use = min(want, available)
+    if use <= 0:
+        return 0.0
+    left = use
+    for lot in lots:
+        if left <= 0:
+            break
+        take = min(float(lot.remaining or 0.0), left)
+        lot.remaining = round(float(lot.remaining or 0.0) - take, 2)
+        await lot.save()
+        left = round(left - take, 2)
+    await WalletTxn(
+        customer=oid,
+        kind="debit",
+        amount=use,
+        remaining=0.0,
+        order=group_oid,
+        order_id=group_id,
+        created_at=now,
+    ).insert()
+    return use
+
+
 async def return_wallet_on_refund(order: Order, refund_total: float) -> float:
     """Auto-return wallet share on refund. Full cancel returns full
     wallet_amount. Partial returns wallet share by refund ratio."""

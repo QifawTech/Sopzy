@@ -24,6 +24,20 @@ export function isFoodStore(): boolean {
   return FOOD_STORE_TYPES.includes(t);
 }
 
+// Stores that receive delivery orders from the customer app.
+export const APP_ORDER_STORE_TYPES = ["restaurant", "cafe", "tea_shop"];
+
+export function isAppOrderStore(): boolean {
+  const t = getStoreType();
+  if (!t) return true;
+  return APP_ORDER_STORE_TYPES.includes(t);
+}
+
+export function isQuickServeStore(): boolean {
+  const t = getStoreType();
+  return t === "cafe" || t === "tea_shop";
+}
+
 export function isRestaurantStore(): boolean {
   return getStoreType() === "restaurant";
 }

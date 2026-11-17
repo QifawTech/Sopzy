@@ -22,6 +22,7 @@ export function EditItemDialog({ isOpen, item, onClose, categories, onSuccess, i
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState(true);
+  const [isVeg, setIsVeg] = useState(true);
   const [imageUrl, setImageUrl] = useState("");
   const [variants, setVariants] = useState<{ name: string; price: string }[]>([]);
   const [addOns, setAddOns] = useState<{ name: string; price: string }[]>([]);
@@ -38,6 +39,7 @@ export function EditItemDialog({ isOpen, item, onClose, categories, onSuccess, i
       setCategory(item.category);
       setDescription(item.description || "");
       setStatus(item.status);
+      setIsVeg(item.is_veg ?? true);
       setImageUrl(item.image || "");
       setVariants(toRows(item.variants));
       setAddOns(toRows(item.add_ons));
@@ -71,6 +73,7 @@ export function EditItemDialog({ isOpen, item, onClose, categories, onSuccess, i
         description: description.trim() || undefined,
         status,
         image: imageUrl || undefined,
+        is_veg: isVeg,
         ...(isRestaurant ? { variants: toVariants(variants), add_ons: toAddOns(addOns) } : {}),
         free_delivery: freeDelivery,
         offer_type: offerOn ? "percent" : "none",
@@ -125,6 +128,10 @@ export function EditItemDialog({ isOpen, item, onClose, categories, onSuccess, i
           <div className="flex items-center gap-2">
             <input type="checkbox" id="edit-status" checked={status} onChange={(e) => setStatus(e.target.checked)} className="w-4 h-4" />
             <label htmlFor="edit-status" className="text-sm text-heading">Active</label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input type="checkbox" id="edit-veg" checked={isVeg} onChange={(e) => setIsVeg(e.target.checked)} className="w-4 h-4 accent-green-600" />
+            <label htmlFor="edit-veg" className="text-sm text-heading">Veg (off = non-veg)</label>
           </div>
           <div className="border border-card-border rounded-lg p-3 space-y-3">
             <p className="text-sm font-medium text-heading">Online offers <span className="text-xs font-normal text-subtle">(app only, POS ignores)</span></p>

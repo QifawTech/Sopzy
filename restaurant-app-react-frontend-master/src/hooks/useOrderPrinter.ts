@@ -44,6 +44,13 @@ export function useOrderPrinter(): void {
 
   const buildReceipt = (order: OrderEvent["data"], orderId: string) => {
     const storeName = localStorage.getItem("store_name") || "Store";
+    const gstin = (() => {
+      try {
+        return JSON.parse(localStorage.getItem("store") || "{}").gstin || "";
+      } catch {
+        return "";
+      }
+    })();
     return {
       storeName,
       orderId,
@@ -60,6 +67,10 @@ export function useOrderPrinter(): void {
       gstPercent: order.gst_percent,
       gstAmount: order.gst_amount,
       gstInclusive: order.gst_inclusive,
+      gstExempt: order.gst_exempt,
+      cgstAmount: order.cgst_amount,
+      sgstAmount: order.sgst_amount,
+      gstin,
       deliveryFee: order.delivery_fee,
       discountAmount: order.discount_amount ?? 0,
       freeDelivery: !!order.free_delivery_by_store,

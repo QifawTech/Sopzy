@@ -17,6 +17,7 @@ def _make_config(
     gst_enabled: bool = False,
     gst_percent: float = 0.0,
     gst_inclusive: bool = False,
+    gst_exempt: bool = False,
 ) -> StoreChargeConfig:
     return StoreChargeConfig(
         type=store_type,
@@ -25,6 +26,7 @@ def _make_config(
         gst_enabled=gst_enabled,
         gst_percent=gst_percent,
         gst_inclusive=gst_inclusive,
+        gst_exempt=gst_exempt,
     )
 
 
@@ -186,3 +188,35 @@ class TestComputeOrderCharges:
             10.0,
             210.0,
         )
+
+    def test_gst_splits_into_cgst_and_sgst(self) -> None:
+        config = _make_config(gst_enabled=True, gst_percent=5.0)
+        charges = compute_order_charges(200.0, config, TheatreService(service="self"))
+        assert (charges.cgst_amount, charges.sgst_amount) == (5.0, 5.0)
+
+    def test_inclusive_taxable_value_excludes_gst(self) -> None:
+        config = _make_config(gst_enabled=True, gst_percent=5.0, gst_inclusive=True)
+        charges = compute_order_charges(210.0, config, TheatreService(service="self"))
+        assert (charges.taxable_value, charges.exempt_amount) == (200.0, 0.0)
+
+    def test_exempt_gst_has_no_tax_and_marks_exempt(self) -> None:
+        config = _make_config(gst_enabled=True, gst_percent=5.0, gst_exempt=True)
+        charges = compute_order_charges(200.0, config, TheatreService(service="self"))
+        assert (
+            charges.gst_percent,
+            charges.gst_amount,
+            charges.gst_exempt,
+            charges.taxable_value,
+            charges.exempt_amount,
+            charges.order_total,
+        ) == (0.0, 0.0, True, 0.0, 200.0, 200.0)
+
+    def test_exempt_flag_ignored_when_gst_disabled(self) -> None:
+        config = _make_config(gst_enabled=False, gst_percent=5.0, gst_exempt=True)
+        charges = compute_order_charges(200.0, config, TheatreService(service="self"))
+        assert (
+            charges.gst_exempt,
+            charges.gst_amount,
+            charges.taxable_value,
+            charges.exempt_amount,
+        ) == (False, 0.0, 200.0, 0.0)

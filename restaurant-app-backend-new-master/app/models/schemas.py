@@ -59,7 +59,8 @@ class CustomerProfileUpdate(BaseModel):
 
 
 class CustomerAddressCreate(BaseModel):
-    label: Literal["home", "work", "other"] = "home"
+    label: str = Field("home", min_length=1, max_length=30)
+    receiver_name: str | None = Field(None, max_length=100)
     flat: str | None = Field(None, max_length=100)
     address: str = Field(..., min_length=5, max_length=300)
     landmark: str | None = Field(None, max_length=100)
@@ -71,6 +72,7 @@ class CustomerAddressCreate(BaseModel):
 class CustomerAddressResponse(BaseModel):
     id: str
     label: str
+    receiver_name: str | None = None
     flat: str | None = None
     address: str
     landmark: str | None = None
@@ -123,6 +125,7 @@ class DeliveryPartnerRegister(BaseModel):
     aadhar_image: str | None = None
     driving_license_number: str | None = None
     driving_license_image: str | None = None
+    referral_code: str | None = Field(None, max_length=20)
 
 
 class DeliveryPartnerResponse(BaseModel):
@@ -141,6 +144,7 @@ class DeliveryPartnerResponse(BaseModel):
     is_active: bool
     is_approved: bool
     is_available: bool = False
+    last_seen: datetime | None = None
     rejection_reason: str | None = None
     created_at: datetime | None = None
 
@@ -167,6 +171,54 @@ class DeliveryPaySettings(BaseModel):
     cust_base: float = Field(25.0, ge=0, le=1000)
     cust_per_km: float = Field(7.0, ge=0, le=500)
     cust_free_km: float = Field(2.0, ge=0, le=50)
+    delivery_gst_percent: float = Field(18.0, ge=0, le=50)
+    multi_store_enabled: bool = True
+    max_stores_per_order: int = Field(2, ge=1, le=5)
+    multi_store_radius_km: float = Field(3.0, ge=0.5, le=20)
+    multi_store_max_gap_km: float = Field(2.0, ge=0.5, le=20)
+    route_optimize_by: Literal["eta", "distance"] = "eta"
+    store_commission_percent: float = Field(10.0, ge=0, le=90)
+    commission_gst_percent: float = Field(18.0, ge=0, le=50)
+    pg_fee_percent: float = Field(0.0, ge=0, le=10)
+    gateway_gst_percent: float = Field(18.0, ge=0, le=50)
+    transfer_fee: float = Field(0.0, ge=0, le=1000)
+    transfer_fee_gst_percent: float = Field(18.0, ge=0, le=50)
+    rider_tds_percent: float = Field(0.0, ge=0, le=30)
+
+
+class SettlementPaidIn(BaseModel):
+    transfer_ref: str | None = Field(None, max_length=120)
+    notes: str | None = Field(None, max_length=500)
+
+
+class ReferralSettingsIn(BaseModel):
+    bonus_amount: float = Field(100.0, ge=0, le=100000)
+    required_deliveries: int = Field(1, ge=1, le=1000)
+
+
+class MultiStoreLineIn(BaseModel):
+    store_id: str
+    items: list[dict] = Field(default_factory=list)
+
+
+class MultiStoreQuoteIn(BaseModel):
+    store_ids: list[str] = Field(default_factory=list)
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+    address: str | None = None
+    optimize_by: Literal["eta", "distance"] | None = None
+
+
+class MultiStoreCheckoutIn(BaseModel):
+    stores: list[MultiStoreLineIn] = Field(default_factory=list)
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+    address: str | None = None
+    phone: str = Field(..., min_length=10, max_length=15)
+    wallet_amount: float = Field(0.0, ge=0)
+    coupon_code: str | None = None
+    delivery_coupon_code: str | None = None
+    optimize_by: Literal["eta", "distance"] | None = None
 
 
 class TokenResponse(BaseModel):
@@ -211,6 +263,7 @@ class StoreCreate(BaseModel):
     admin_username: str
     admin_password: str
     status: bool = True
+    pos_enabled: bool = True
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
     subscription: StoreSubscriptionCreate = Field(
@@ -230,6 +283,7 @@ class StoreUpdate(BaseModel):
     type: str | None = None
     admin_password: str | None = None
     status: bool | None = None
+    pos_enabled: bool | None = None
     store_url: str | None = None
     qr_code: str | None = None
     lat: float | None = Field(None, ge=-90, le=90)
@@ -239,6 +293,7 @@ class StoreUpdate(BaseModel):
     gst_enabled: bool | None = None
     gst_percent: float | None = Field(None, ge=0, le=100)
     gst_inclusive: bool | None = None
+    gst_exempt: bool | None = None
     allow_captain_print: bool | None = None
     ask_before_print: bool | None = None
     allow_order_delete: bool | None = None
@@ -247,6 +302,7 @@ class StoreUpdate(BaseModel):
     phonepe_mid: str | None = None
     auto_qr: bool | None = None
     show_in_app: bool | None = None
+    pure_veg: bool | None = None
 
 
 class LocalFileImport(BaseModel):
@@ -263,6 +319,7 @@ class MenuItemCreate(BaseModel):
     description: str | None = None
     status: bool = True
     image: str | None = None
+    is_veg: bool = True
     variants: list[MenuItemVariant] = []
     add_ons: list[MenuItemAddOn] = []
     is_combo: bool = False
@@ -282,6 +339,7 @@ class MenuItemUpdate(BaseModel):
     available: bool | None = None
     status: bool | None = None
     image: str | None = None
+    is_veg: bool | None = None
     variants: list[MenuItemVariant] | None = None
     add_ons: list[MenuItemAddOn] | None = None
     is_combo: bool | None = None
@@ -632,9 +690,16 @@ class OrderPayload(BaseModel):
     items: list[OrderItemPayload]
     subtotal: float | None = None
     delivery_fee: float = 0.0
+    delivery_gst_percent: float = 0.0
+    delivery_gst: float = 0.0
     gst_percent: float = 0.0
     gst_amount: float = 0.0
     gst_inclusive: bool = False
+    gst_exempt: bool = False
+    taxable_value: float = 0.0
+    cgst_amount: float = 0.0
+    sgst_amount: float = 0.0
+    exempt_amount: float = 0.0
     discount_amount: float = 0.0
     free_delivery_by_store: bool = False
     wallet_amount: float = 0.0
@@ -834,6 +899,43 @@ class BannerPublicResponse(BaseModel):
     menu_item: str | None = None
 
     model_config = {"populate_by_name": True}
+
+
+# --- Ad Schemas ---
+
+
+class AdCreate(BaseModel):
+    slot: str = Field("sidebar", pattern=r"^(sidebar|top|stores|customer_popup)$")
+    media_type: str = Field("image", pattern=r"^(image|video)$")
+    media_url: str = Field(..., min_length=1, max_length=1000)
+    title: str = Field("", max_length=120)
+    active: bool = True
+
+
+class AdUpdate(BaseModel):
+    slot: str | None = Field(None, pattern=r"^(sidebar|top|stores|customer_popup)$")
+    media_type: str | None = Field(None, pattern=r"^(image|video)$")
+    media_url: str | None = Field(None, min_length=1, max_length=1000)
+    title: str | None = Field(None, max_length=120)
+    active: bool | None = None
+
+
+class AdResponse(BaseModel):
+    id: str = Field(..., alias="_id", serialization_alias="_id")
+    slot: str
+    media_type: str
+    media_url: str
+    title: str
+    active: bool
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+class AdUploadRequest(BaseModel):
+    filename: str
+    content_type: str
 
 
 # --- Theatre Screen Schemas ---

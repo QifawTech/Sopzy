@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.dependencies import get_current_store_admin, require_roles
 from app.core.config import get_settings
-from app.models.database import HallBill, Store, User
+from app.models.database import HallBill, Order, Store, User
 
 router = APIRouter()
 
@@ -25,6 +25,10 @@ class BillCreate(BaseModel):
     cart_key: str = ""
 
 
+class CounterAcceptIn(BaseModel):
+    minutes: int = Field(ge=5, le=90)
+
+
 
 
 def _court_dict(s: Store) -> dict:
@@ -37,6 +41,50 @@ def _court_dict(s: Store) -> dict:
         "revenue_percent": s.revenue_percent,
         "approval": s.approval,
     }
+
+
+async def next_hall_token(hall_id: object) -> str:
+    """Atomic daily sequential token per food court: T-001, T-002...
+    Guarantees zero duplicate tokens even under concurrent QR orders."""
+    from datetime import datetime
+    from beanie import PydanticObjectId
+    from pymongo import ReturnDocument
+    from app.core.config import now_ist
+
+    today = now_ist().date()
+    key = f"{hall_id}:{today.isoformat()}"
+    coll = HallBill.get_motor_collection().database["hall_token_counters"]
+
+    # 1. Fast path: atomic increment if already initialized today
+    doc = await coll.find_one_and_update(
+        {"_id": key},
+        {"$inc": {"seq": 1}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if doc is not None:
+        return f"T-{doc['seq']:03d}"
+
+    # 2. First token today: count existing bills to avoid colliding with earlier bills
+    start = datetime.combine(today, datetime.min.time())
+    hid = PydanticObjectId(str(hall_id)) if PydanticObjectId.is_valid(str(hall_id)) else hall_id
+    n = await HallBill.find(
+        HallBill.hall == hid, HallBill.created_at >= start  # type: ignore[operator]
+    ).count()
+
+    try:
+        await coll.insert_one({"_id": key, "seq": n})
+    except Exception:
+        # Another concurrent request already initialized in the race
+        pass
+
+    # 3. Increment atomically
+    doc = await coll.find_one_and_update(
+        {"_id": key},
+        {"$inc": {"seq": 1}},
+        return_document=ReturnDocument.AFTER,
+    )
+    seq = doc["seq"] if doc else (n + 1)
+    return f"T-{seq:03d}"
 
 
 async def _hall_or_403(hall_id: str, user: User) -> Store:
@@ -258,14 +306,10 @@ async def app_bill(
             }
         )
         total += ln.price * ln.quantity
-    today = now_ist().date()
-    start = datetime.combine(today, datetime.min.time())
-    n = await HallBill.find(
-        HallBill.hall == hall.id, HallBill.created_at >= start  # type: ignore[operator]
-    ).count()
+    token = await next_hall_token(hall.id)
     bill = HallBill(
         hall=hall.id,
-        token=f"T-{n + 1:03d}",
+        token=token,
         lines=lines,  # type: ignore[arg-type]
         total=round(total, 2),
         payment_method="upi_online",
@@ -437,14 +481,10 @@ async def guest_bill(hall_id: str, data: BillCreate) -> dict:
             }
         )
         total += ln.price * ln.quantity
-    today = now_ist().date()
-    start = datetime.combine(today, datetime.min.time())
-    n = await HallBill.find(
-        HallBill.hall == hall.id, HallBill.created_at >= start  # type: ignore[operator]
-    ).count()
+    token = await next_hall_token(hall.id)
     bill = HallBill(
         hall=hall.id,
-        token=f"T-{n + 1:03d}",
+        token=token,
         lines=lines,  # type: ignore[arg-type]
         total=round(total, 2),
         payment_method="cash",
@@ -501,14 +541,10 @@ async def scanner_bill(
             }
         )
         total += ln.price * ln.quantity
-    today = now_ist().date()
-    start = datetime.combine(today, datetime.min.time())
-    n = await HallBill.find(
-        HallBill.hall == hall.id, HallBill.created_at >= start  # type: ignore[operator]
-    ).count()
+    token = await next_hall_token(hall.id)
     bill = HallBill(
         hall=hall.id,
-        token=f"T-{n + 1:03d}",
+        token=token,
         lines=lines,  # type: ignore[arg-type]
         total=round(total, 2),
         payment_method=data.payment_method if data.payment_method in ("cash", "upi") else "cash",
@@ -619,11 +655,7 @@ async def create_bill(
             }
         )
         total += ln.price * ln.quantity
-    today = now_ist().date()
-    start = datetime.combine(today, datetime.min.time())
-    n = await HallBill.find(
-        HallBill.hall == hall.id, HallBill.created_at >= start  # type: ignore[operator]
-    ).count()
+    token = await next_hall_token(hall.id)
     method = data.payment_method if data.payment_method in ("cash", "upi", "split") else "cash"
     cash_amount = None
     upi_amount = None
@@ -636,7 +668,7 @@ async def create_bill(
         cash_amount = round(total, 2)
     bill = HallBill(
         hall=hall.id,
-        token=f"T-{n + 1:03d}",
+        token=token,
         lines=lines,  # type: ignore[arg-type]
         total=round(total, 2),
         payment_method=method,
@@ -782,6 +814,337 @@ async def collect_lines(
     return {"message": "Collected"}
 
 
+async def _counter_order_context(order_id: str, current_user: User):
+    if not current_user.store:
+        raise HTTPException(status_code=404, detail="No store")
+    me = await Store.get(current_user.store)
+    if me is None or not me.food_court_id or me.approval != "active":
+        raise HTTPException(status_code=403, detail="Not a counter")
+    order = await Order.find_one(
+        Order.order_id == order_id, Order.hall == me.food_court_id
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    mine = [
+        i
+        for i in order.items
+        if i.counter is not None and str(i.counter) == str(me.id)
+    ]
+    if not mine:
+        raise HTTPException(status_code=403, detail="Not your counter's order")
+    return me, order, mine
+
+
+async def _sync_counter_progress(order: Order, by_user_id):
+    """Move the hall order to preparing once every live counter accepted.
+
+    The hall never accepts; it only assembles and hands over. If every line is
+    rejected, the whole order is rejected with a full refund.
+    """
+    from app.core.config import now_ist
+    from app.services.order_service import (
+        _broadcast_order_event,
+        reject_customer_order,
+        request_nearest_rider,
+    )
+
+    if order.status in ("cancelled", "rejected", "handed_over", "delivered"):
+        return order
+    active = [
+        i for i in order.items if i.counter is not None and i.status != "rejected"
+    ]
+    if not active:
+        return await reject_customer_order(
+            order.order_id, by_user_id=by_user_id, allowed_store=None
+        )
+
+    all_accepted = all(i.counter_status in ("accepted", "ready") for i in active)
+    if all_accepted:
+        order.prep_minutes = max([i.prep_minutes or 0 for i in active] or [0]) or None
+        if order.status in ("pending", "confirmed"):
+            order.status = "preparing"
+            order.updated_at = now_ist()
+            if order.prep_minutes:
+                from datetime import timedelta
+
+                order.ready_by = now_ist() + timedelta(minutes=order.prep_minutes)
+            await order.save()
+            await _broadcast_order_event(order, "order_updated")
+            await request_nearest_rider(order)
+            if order.user_id:
+                from app.services.push_service import send_to_user
+
+                await send_to_user(
+                    order.user_id,
+                    "Order accepted",
+                    f"{order.order_id} is being prepared",
+                    {"order_id": order.order_id or ""},
+                )
+            return order
+
+    order.updated_at = now_ist()
+    await order.save()
+    await _broadcast_order_event(order, "order_updated")
+    return order
+
+
+@router.get("/food-courts/counter/app-orders")
+async def counter_app_orders(
+    current_user: User = Depends(get_current_store_admin),
+) -> list[dict]:
+    """Combined hall delivery orders, reduced to this counter's lines."""
+    from datetime import datetime
+
+    from app.core.config import now_ist
+
+    if not current_user.store:
+        raise HTTPException(status_code=404, detail="No store")
+    me = await Store.get(current_user.store)
+    if me is None or not me.food_court_id or me.approval != "active":
+        return []
+    today = now_ist().date()
+    start = datetime.combine(today, datetime.min.time())
+    orders = (
+        await Order.find(
+            Order.hall == me.food_court_id,
+            Order.order_type == "app",
+            Order.created_at >= start,  # type: ignore[operator]
+        )
+        .sort("-created_at")
+        .to_list()
+    )
+    out: list[dict] = []
+    for o in orders:
+        mine = [
+            i
+            for i in o.items
+            if i.counter is not None and str(i.counter) == str(me.id)
+        ]
+        if not mine:
+            continue
+        active = [i for i in mine if i.status != "rejected"]
+        loc = o.restaurant_service.location if o.restaurant_service else None
+        out.append(
+            {
+                "id": str(o.id),
+                "order_id": o.order_id,
+                "status": o.status,
+                "payment_status": o.payment_status,
+                "created_at": o.created_at.isoformat() if o.created_at else None,
+                "customer_phone": o.customer_phone,
+                "address": loc.address if loc else None,
+                "my_total": round(sum(i.row_total for i in active), 2),
+                "order_total": o.order_total,
+                "prep_minutes": o.prep_minutes,
+                "accepted": bool(active)
+                and all(i.counter_status in ("accepted", "ready") for i in active),
+                "ready": bool(active) and all(i.counter_status == "ready" for i in active),
+                "items": [
+                    {
+                        "item_id": i.item_id,
+                        "item_name": i.item_name,
+                        "item_price": i.item_price,
+                        "quantity": i.quantity,
+                        "row_total": i.row_total,
+                        "variant": i.variant,
+                        "addons": [a.model_dump() for a in (i.addons or [])],
+                        "status": i.status,
+                        "counter_status": i.counter_status,
+                        "prep_minutes": i.prep_minutes,
+                    }
+                    for i in mine
+                ],
+            }
+        )
+    return out
+
+
+@router.post("/food-courts/counter/app-orders/{order_id}/accept")
+async def counter_app_order_accept(
+    order_id: str,
+    data: CounterAcceptIn,
+    current_user: User = Depends(get_current_store_admin),
+) -> dict:
+    """Counter accepts only its own lines and promises a prep time."""
+    me, order, mine = await _counter_order_context(order_id, current_user)
+    if order.status in ("ready", "handed_over", "delivered", "cancelled", "rejected"):
+        raise HTTPException(status_code=400, detail="Order can no longer be accepted")
+    active = [i for i in mine if i.status != "rejected"]
+    if not active:
+        raise HTTPException(status_code=400, detail="No active items for your counter")
+    for item in active:
+        if item.counter_status != "ready":
+            item.counter_status = "accepted"
+        item.prep_minutes = data.minutes
+    await _sync_counter_progress(order, current_user.id)
+    return {"message": "Accepted", "order_id": order_id, "minutes": data.minutes}
+
+
+@router.post("/food-courts/counter/app-orders/{order_id}/reject")
+async def counter_app_order_reject(
+    order_id: str,
+    current_user: User = Depends(get_current_store_admin),
+) -> dict:
+    """Reject this counter's lines. Full refund if no other counter remains."""
+    from types import SimpleNamespace
+
+    from app.services.order_service import refund_order_items
+
+    me, order, mine = await _counter_order_context(order_id, current_user)
+    if order.status in ("handed_over", "delivered", "cancelled", "rejected"):
+        raise HTTPException(status_code=400, detail="Order can no longer be rejected")
+    active = [i for i in mine if i.status != "rejected"]
+    if not active:
+        raise HTTPException(status_code=400, detail="No active items for your counter")
+
+    others = [
+        i
+        for i in order.items
+        if i.counter is not None
+        and i.status != "rejected"
+        and str(i.counter) != str(me.id)
+    ]
+    lines = [
+        SimpleNamespace(
+            item_id=i.item_id, variant=i.variant, quantity=i.quantity
+        )
+        for i in active
+    ]
+    for item in active:
+        item.status = "rejected"
+        item.counter_status = "rejected"
+    await order.save()
+
+    if not others:
+        await _sync_counter_progress(order, current_user.id)
+        return {"message": "Order rejected", "order_id": order_id, "full_refund": True}
+
+    updated = await refund_order_items(
+        order_id,
+        lines=lines,
+        reason=f"{me.name} rejected items",
+        by_user_id=current_user.id,
+        allowed_store=None,
+    )
+    await _sync_counter_progress(updated, current_user.id)
+    if updated.user_id:
+        from app.services.push_service import send_to_user
+
+        await send_to_user(
+            updated.user_id,
+            "Some items rejected",
+            f"{updated.order_id}: {me.name} items were rejected. Refund recorded.",
+            {"order_id": updated.order_id or ""},
+        )
+    return {"message": "Items rejected", "order_id": order_id, "full_refund": False}
+
+
+@router.post("/food-courts/counter/app-orders/{order_id}/ready")
+async def counter_app_order_ready(
+    order_id: str,
+    current_user: User = Depends(get_current_store_admin),
+) -> dict:
+    """Counter packs its accepted lines and hands the bag to the hall."""
+    me, order, mine = await _counter_order_context(order_id, current_user)
+    if order.status in ("handed_over", "delivered", "cancelled", "rejected"):
+        raise HTTPException(status_code=400, detail="Order can no longer be packed")
+    active = [i for i in mine if i.status != "rejected"]
+    if not active:
+        raise HTTPException(status_code=400, detail="No active items for your counter")
+    if any(i.counter_status not in ("accepted", "ready") for i in active):
+        raise HTTPException(status_code=400, detail="Accept your items first")
+    if order.status == "ready":
+        return {"message": "Already packed", "order_id": order_id}
+    for item in active:
+        item.counter_status = "ready"
+    await _sync_counter_progress(order, current_user.id)
+    return {"message": "Marked ready", "order_id": order_id}
+
+
+@router.get("/food-courts/{hall_id}/app-orders")
+async def hall_app_orders(
+    hall_id: str,
+    current_user: User = Depends(get_current_store_admin),
+) -> list[dict]:
+    """Customer-app delivery orders for the hall packing desk."""
+    from datetime import datetime
+
+    from app.core.config import now_ist
+
+    hall = await _hall_or_403(hall_id, current_user)
+    today = now_ist().date()
+    start = datetime.combine(today, datetime.min.time())
+    orders = (
+        await Order.find(
+            Order.hall == hall.id,
+            Order.order_type == "app",
+            Order.created_at >= start,  # type: ignore[operator]
+        )
+        .sort("-created_at")
+        .to_list()
+    )
+    out: list[dict] = []
+    for o in orders:
+        active = [i for i in o.items if i.status != "rejected"]
+        grouped: dict[str, dict] = {}
+        for i in active:
+            key = str(i.counter) if i.counter else ""
+            if key not in grouped:
+                grouped[key] = {
+                    "id": key or None,
+                    "name": i.counter_name or "Counter",
+                    "total": 0.0,
+                    "accepted": True,
+                    "ready": True,
+                }
+            grouped[key]["total"] = round(grouped[key]["total"] + i.row_total, 2)
+            if i.counter_status not in ("accepted", "ready"):
+                grouped[key]["accepted"] = False
+            if i.counter_status != "ready":
+                grouped[key]["ready"] = False
+        loc = o.restaurant_service.location if o.restaurant_service else None
+        out.append(
+            {
+                "id": str(o.id),
+                "order_id": o.order_id,
+                "status": o.status,
+                "payment_status": o.payment_status,
+                "delivery_accepted": o.delivery_accepted,
+                "delivery_partner_id": (
+                    str(o.delivery_partner_id) if o.delivery_partner_id else None
+                ),
+                "created_at": o.created_at.isoformat() if o.created_at else None,
+                "customer_phone": o.customer_phone,
+                "address": loc.address if loc else None,
+                "order_total": o.order_total,
+                "delivery_fee": o.delivery_fee,
+                "prep_minutes": o.prep_minutes,
+                "all_accepted": bool(grouped)
+                and all(c["accepted"] for c in grouped.values()),
+                "all_ready": bool(grouped)
+                and all(c["ready"] for c in grouped.values()),
+                "counters": list(grouped.values()),
+                "items": [
+                    {
+                        "item_id": i.item_id,
+                        "item_name": i.item_name,
+                        "item_price": i.item_price,
+                        "quantity": i.quantity,
+                        "row_total": i.row_total,
+                        "variant": i.variant,
+                        "addons": [a.model_dump() for a in (i.addons or [])],
+                        "status": i.status,
+                        "counter": str(i.counter) if i.counter else None,
+                        "counter_name": i.counter_name,
+                        "counter_status": i.counter_status,
+                    }
+                    for i in active
+                ],
+            }
+        )
+    return out
+
+
 @router.get("/food-courts/{hall_id}/payouts")
 async def hall_payouts(
     hall_id: str,
@@ -804,29 +1167,56 @@ async def hall_payouts(
     per_store: dict[str, dict] = {}
     total = 0.0
     hall_cut = 0.0
+
+    def add_row(store_id: str, store_name: str, subtotal: float) -> None:
+        nonlocal total, hall_cut
+        percent = float(percents.get(store_id, 0.0))
+        cut = round(subtotal * percent / 100, 2)
+        agg = per_store.setdefault(
+            store_id,
+            {
+                "store": store_id,
+                "store_name": store_name,
+                "subtotal": 0.0,
+                "percent": percent,
+                "hall_cut": 0.0,
+                "counter_gets": 0.0,
+            },
+        )
+        agg["subtotal"] = round(agg["subtotal"] + subtotal, 2)
+        agg["hall_cut"] = round(agg["hall_cut"] + cut, 2)
+        agg["counter_gets"] = round(agg["counter_gets"] + subtotal - cut, 2)
+        total = round(total + subtotal, 2)
+        hall_cut = round(hall_cut + cut, 2)
+
     for b in bills:
         d = _bill_dict(b, percents)
-        total += b.total
         for row in d["split"]:
-            agg = per_store.setdefault(
-                row["store"],
-                {
-                    "store": row["store"],
-                    "store_name": row["store_name"],
-                    "subtotal": 0.0,
-                    "percent": row["percent"],
-                    "hall_cut": 0.0,
-                    "counter_gets": 0.0,
-                },
+            add_row(row["store"], row["store_name"], row["subtotal"])
+
+    # Combined app orders pay the hall once; split those lines by counter.
+    app_orders = await Order.find(
+        Order.hall == hall.id,
+        Order.order_type == "app",
+        Order.payment_status == "paid",
+        Order.created_at >= since,  # type: ignore[operator]
+    ).to_list()
+    for o in app_orders:
+        by_counter: dict[str, dict] = {}
+        for item in o.items:
+            if item.counter is None or item.status == "rejected":
+                continue
+            key = str(item.counter)
+            entry = by_counter.setdefault(
+                key, {"name": item.counter_name or "Counter", "subtotal": 0.0}
             )
-            agg["subtotal"] = round(agg["subtotal"] + row["subtotal"], 2)
-            agg["hall_cut"] = round(agg["hall_cut"] + row["hall_cut"], 2)
-            agg["counter_gets"] = round(
-                agg["counter_gets"] + row["counter_gets"], 2
-            )
-            hall_cut += row["hall_cut"]
+            entry["subtotal"] = round(entry["subtotal"] + item.row_total, 2)
+        for key, entry in by_counter.items():
+            add_row(key, entry["name"], entry["subtotal"])
+
     return {
         "bills": len(bills),
+        "app_orders": len(app_orders),
         "total": round(total, 2),
         "hall_cut": round(hall_cut, 2),
         "counters_pay": round(total - hall_cut, 2),

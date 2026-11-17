@@ -142,6 +142,7 @@ async def create_menu_item(store_id: str, item_data: MenuItemCreate) -> MenuItem
         status=item_data.status,
         store=store_oid,
         image=item_data.image,
+        is_veg=item_data.is_veg,
         variants=item_data.variants,
         add_ons=item_data.add_ons,
         is_combo=item_data.is_combo,

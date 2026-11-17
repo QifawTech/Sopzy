@@ -25,6 +25,10 @@ const landingRoutes: RouteObject[] = [
     lazy: () => import("@/pages/HallOrderPage").then((m) => ({ Component: m.default })),
   },
   {
+    path: "/rider/join",
+    lazy: () => import("@/pages/RiderJoinPage").then((m) => ({ Component: m.default })),
+  },
+  {
     path: "/tsp-return",
     lazy: () => import("@/pages/TspReturnPage").then((m) => ({ Component: m.default })),
   },
@@ -103,6 +107,14 @@ const appRoutes: RouteObject[] = [
         lazy: () => import("@/pages/store-admin/DashboardPage").then((m) => ({ Component: m.default })),
       },
       {
+        path: "/store-admin/settlements",
+        lazy: () => import("@/pages/store-admin/SettlementsPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/gst-reports",
+        lazy: () => import("@/pages/store-admin/GstReportsPage").then((m) => ({ Component: m.default })),
+      },
+      {
         path: "/store-admin/catalog/menu",
         lazy: () => import("@/pages/store-admin/MenuPage").then((m) => ({ Component: m.default })),
       },
@@ -143,6 +155,10 @@ const appRoutes: RouteObject[] = [
         lazy: () => import("@/pages/store-admin/foodcourt/TokensPage").then((m) => ({ Component: m.default })),
       },
       {
+        path: "/store-admin/hall/app-orders",
+        lazy: () => import("@/pages/store-admin/foodcourt/HallAppOrdersPage").then((m) => ({ Component: m.default })),
+      },
+      {
         path: "/store-admin/hall/counters",
         lazy: () => import("@/pages/store-admin/foodcourt/CountersPage").then((m) => ({ Component: m.default })),
       },
@@ -161,6 +177,14 @@ const appRoutes: RouteObject[] = [
       {
         path: "/store-admin/counter-orders",
         lazy: () => import("@/pages/store-admin/foodcourt/CounterInboxPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/counter-app-orders",
+        lazy: () => import("@/pages/store-admin/foodcourt/CounterAppOrdersPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/store-admin/counter-app-orders/:id",
+        lazy: () => import("@/pages/store-admin/foodcourt/CounterAppOrderDetailPage").then((m) => ({ Component: m.default })),
       },
       {
         path: "/store-admin/live-tokens",
@@ -286,6 +310,10 @@ const appRoutes: RouteObject[] = [
         lazy: () => import("@/pages/super-admin/BannersPage").then((m) => ({ Component: m.default })),
       },
       {
+        path: "/admin/ads",
+        lazy: () => import("@/pages/super-admin/AdsPage").then((m) => ({ Component: m.default })),
+      },
+      {
         path: "/admin/categories",
         lazy: () => import("@/pages/super-admin/GlobalCategoriesPage").then((m) => ({ Component: m.default })),
       },
@@ -312,6 +340,14 @@ const appRoutes: RouteObject[] = [
       {
         path: "/admin/delivery-pay",
         lazy: () => import("@/pages/super-admin/DeliveryPayPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/settlements",
+        lazy: () => import("@/pages/super-admin/SettlementsPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/referrals",
+        lazy: () => import("@/pages/super-admin/ReferralsPage").then((m) => ({ Component: m.default })),
       },
     ],
   },

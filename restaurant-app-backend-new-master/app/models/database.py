@@ -3,7 +3,7 @@ from typing import ClassVar, Literal
 
 from beanie import Document, Indexed, PydanticObjectId
 from pydantic import BaseModel, EmailStr, Field
-from pymongo import ASCENDING, IndexModel
+from pymongo import ASCENDING, DESCENDING, IndexModel
 
 UserRole = Literal["super_admin", "store_admin", "captain", "kot", "customer", "delivery_partner"]
 
@@ -57,6 +57,7 @@ class Store(Document):
     admin_username: str
     admin_password: str
     status: bool = True
+    pos_enabled: bool = True
     store_url: str | None = None
     qr_code: str | None = None
     delivery_fee_enabled: bool = False
@@ -66,6 +67,7 @@ class Store(Document):
     gst_enabled: bool = False
     gst_percent: float = 0.0
     gst_inclusive: bool = False
+    gst_exempt: bool = False
     allow_captain_print: bool = False
     ask_before_print: bool = False
     allow_order_delete: bool = False
@@ -81,6 +83,8 @@ class Store(Document):
     # Customer app listing. None = old rule (restaurant/cafe visible).
     # True/False = owner or super admin choice. Counters never list as places.
     show_in_app: bool | None = None
+    # Pure veg badge on the app home card. Per-item is_veg stays independent.
+    pure_veg: bool = False
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -137,6 +141,8 @@ class MenuItem(Document):
     status: bool = True
     store: PydanticObjectId
     image: str | None = None
+    # Veg by default. Box-with-dot mark in apps.
+    is_veg: bool = True
     variants: list[MenuItemVariant] = []
     add_ons: list[MenuItemAddOn] = []
     is_combo: bool = False
@@ -146,11 +152,22 @@ class MenuItem(Document):
     offer_type: str = "none"  # none | percent | bogo
     bogo_buy_x: int = 0
     bogo_get_y: int = 0
+    # Dish stars: sum + count, avg on read. Rated once per item per order.
+    rating_total: float = 0.0
+    rating_count: int = 0
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
     class Settings:
         name = "menu_items"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel([("store", ASCENDING), ("status", ASCENDING)], name="store_status"),
+            IndexModel([("store", ASCENDING), ("status", ASCENDING), ("is_combo", ASCENDING)], name="store_status_combo"),
+            IndexModel(
+                [("status", ASCENDING), ("created_at", DESCENDING), ("is_combo", ASCENDING)],
+                name="status_created_combo",
+            ),
+        ]
 
 
 class QuoteItem(BaseModel):
@@ -183,8 +200,18 @@ class OrderItem(BaseModel):
     addons: list[MenuItemAddOn] = []
     added_batch: int = 1
     # KOT batch reject keeps the line visible (Rs. 0) instead of deleting it,
-    # so the customer sees what was rejected. active | rejected.
+    # so the customer sees the rejection. active | rejected.
     status: str = "active"
+    # Food-court app orders: which counter owns this line.
+    counter: PydanticObjectId | None = None
+    counter_name: str | None = None
+    # Counter state for a hall app order. pending | accepted | ready | rejected
+    counter_status: str = "pending"
+    # Prep time promised by the counter that owns this line.
+    prep_minutes: int | None = None
+    # Dish rated by this customer in this order. Once per line.
+    rated: bool = False
+    rating_stars: int | None = None
 
 
 class OrderRefundLine(BaseModel):
@@ -238,12 +265,22 @@ class Order(Document):
     order_id: str | None = None
     quote_id: str | None = None
     store: PydanticObjectId
+    # Set for combined customer-app orders placed against a food court.
+    # store stays the hall so rider/tracking/payment use the normal flow.
+    hall: PydanticObjectId | None = None
     items: list[OrderItem]
     subtotal: float | None = None
     delivery_fee: float = 0.0
+    delivery_gst_percent: float = 0.0
+    delivery_gst: float = 0.0
     gst_percent: float = 0.0
     gst_amount: float = 0.0
     gst_inclusive: bool = False
+    gst_exempt: bool = False
+    taxable_value: float | None = None
+    cgst_amount: float | None = None
+    sgst_amount: float | None = None
+    exempt_amount: float | None = None
     discount_amount: float = 0.0
     free_delivery_by_store: bool = False
     wallet_amount: float = 0.0
@@ -252,6 +289,13 @@ class Order(Document):
     delivery_coupon_code: str | None = None
     delivery_coupon_amount: float = 0.0
     order_total: float
+    # Customer-paid gateway fee on top of order_total. Grossed up so the
+    # gateway settles order_total to Sopzy.
+    pg_fee_percent: float = 0.0
+    pg_fee_gst_percent: float = 0.0
+    pg_fee: float = 0.0
+    pg_fee_gst: float = 0.0
+    payable_total: float | None = None
     payment_method: str
     status: str = "pending"
     # LIFO stack of statuses before each KOT batch append. Reject-batch pops
@@ -279,6 +323,10 @@ class Order(Document):
     collected_by: PydanticObjectId | None = None
     taken_by: PydanticObjectId | None = None
     taken_by_name: str | None = None
+    # Multi-store order group. Single-store orders keep this None.
+    group_id: str | None = None
+    group_total: float | None = None
+    pickup_ready_at: datetime | None = None
     delivery_partner_id: PydanticObjectId | None = None
     delivery_accepted: bool = False
     delivery_tried: list[PydanticObjectId] = []
@@ -288,6 +336,12 @@ class Order(Document):
     rider_lng: float | None = None
     pickup_lat: float | None = None
     pickup_lng: float | None = None
+    # Road legs snapshotted when the offer is sent: rider -> store -> drop.
+    rider_to_store_km: float | None = None
+    rider_to_store_min: float | None = None
+    store_to_customer_km: float | None = None
+    store_to_customer_min: float | None = None
+    rider_route_provider: str | None = None
     rider_payout: float | None = None
     sopzy_commission: float | None = None
     printed_at: datetime | None = None
@@ -297,10 +351,18 @@ class Order(Document):
     refunded_by: PydanticObjectId | None = None
     refunded_at: datetime | None = None
     prep_minutes: int | None = None
+    # Customer app stars. Food -> store, delivery -> rider. Once each.
+    food_rating: int | None = None
+    delivery_rating: int | None = None
     ready_by: datetime | None = None
 
     class Settings:
         name = "orders"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel([("store", ASCENDING), ("status", ASCENDING)], name="store_status"),
+            IndexModel([("store", ASCENDING), ("payment_status", ASCENDING)], name="store_paystatus"),
+            IndexModel([("store", ASCENDING), ("created_at", ASCENDING)], name="store_created"),
+        ]
 
 
 class TheatreScreen(Document):
@@ -448,6 +510,20 @@ class Banner(Document):
         name = "banners"
 
 
+class Ad(Document):
+    # Super-admin managed in-panel ads. Slots are fixed UI positions.
+    slot: Literal["sidebar", "top", "stores", "customer_popup"] = "sidebar"
+    media_type: Literal["image", "video"] = "image"
+    media_url: str
+    title: str = ""
+    active: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    class Settings:
+        name = "ads"
+
+
 class StoreSubscription(Document):
     store: PydanticObjectId
     plan: PydanticObjectId
@@ -468,6 +544,7 @@ class DeliveryPartner(Document):
     name: str
     email: EmailStr  # type: ignore[valid-type]
     phone: str
+    referral_code: str | None = None
     profile_image: str | None = None
     vehicle_type: str | None = None  # "bike" or "scooty"
     vehicle_name: str | None = None  # e.g., "Honda Activa", "Royal Enfield"
@@ -496,9 +573,40 @@ class DeliveryPartner(Document):
         ]
 
 
+class RiderReferral(Document):
+    """One rider invited another. Bonus unlocks after N deliveries."""
+
+    referrer: PydanticObjectId
+    referrer_user_id: str
+    referrer_name: str
+    referred: PydanticObjectId
+    referred_user_id: str
+    referred_name: str
+    code: str
+    amount: float = 0.0
+    required_deliveries: int = 1
+    completed_deliveries: int = 0
+    status: str = "pending"  # pending | qualified | paid | cancelled
+    transfer_ref: str | None = None
+    notes: str | None = None
+    qualified_at: datetime | None = None
+    paid_at: datetime | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    class Settings:
+        name = "rider_referrals"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel([("referred", ASCENDING)], unique=True, name="referred_unique"),
+            IndexModel([("referrer", ASCENDING), ("created_at", ASCENDING)], name="referrer_created"),
+            IndexModel([("status", ASCENDING)], name="referral_status"),
+        ]
+
+
 class CustomerAddress(Document):
     user_id: PydanticObjectId
-    label: str = "home"  # home | work | other
+    label: str = "home"
+    receiver_name: str | None = None
     flat: str | None = None
     address: str
     landmark: str | None = None
@@ -511,6 +619,170 @@ class CustomerAddress(Document):
         name = "customer_addresses"
 
 
+class OrderGroup(Document):
+    """One customer checkout across multiple nearby stores.
+
+    Child Order docs keep each store's normal kitchen/POS flow. The group
+    owns the single delivery fee, wallet use and one rider trip.
+    """
+
+    group_id: str
+    customer: PydanticObjectId
+    user_id: str
+    orders: list[PydanticObjectId] = Field(default_factory=list)
+    order_ids: list[str] = Field(default_factory=list)
+    store_ids: list[PydanticObjectId] = Field(default_factory=list)
+    store_names: list[str] = Field(default_factory=list)
+    subtotal: float = 0.0
+    delivery_fee: float = 0.0
+    delivery_gst_percent: float = 0.0
+    delivery_gst: float = 0.0
+    gst_amount: float = 0.0
+    discount_amount: float = 0.0
+    wallet_amount: float = 0.0
+    order_total: float = 0.0
+    pg_fee_percent: float = 0.0
+    pg_fee_gst_percent: float = 0.0
+    pg_fee: float = 0.0
+    pg_fee_gst: float = 0.0
+    payable_total: float | None = None
+    payment_method: str = "upi"
+    payment_ref: str | None = None
+    payment_status: str = "unpaid"
+    upi_amount: float = 0.0
+    refunded_amount: float = 0.0
+    refund_reason: str | None = None
+    status: str = "pending"
+    drop_lat: float | None = None
+    drop_lng: float | None = None
+    drop_address: str | None = None
+    customer_phone: str | None = None
+    trip: PydanticObjectId | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    class Settings:
+        name = "order_groups"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel([("group_id", ASCENDING)], unique=True, name="group_id_unique"),
+            IndexModel([("customer", ASCENDING), ("created_at", ASCENDING)], name="group_customer_created"),
+        ]
+
+
+class DeliveryStop(BaseModel):
+    store: PydanticObjectId
+    store_name: str
+    order_ids: list[str] = Field(default_factory=list)
+    lat: float
+    lng: float
+    sequence: int = 0
+    status: str = "pending"  # pending | ready | picked_up
+    # Road leg from previous point (rider or prior store) to this store.
+    leg_distance_km: float | None = None
+    leg_duration_min: float | None = None
+    pickup_ready_at: datetime | None = None
+    picked_up_at: datetime | None = None
+
+
+class DeliveryTrip(Document):
+    """One rider, multiple store pickups, one customer drop."""
+
+    trip_id: str
+    group: PydanticObjectId | None = None
+    group_id: str
+    customer: PydanticObjectId
+    user_id: str
+    orders: list[PydanticObjectId] = Field(default_factory=list)
+    order_ids: list[str] = Field(default_factory=list)
+    stops: list[DeliveryStop] = Field(default_factory=list)
+    drop_lat: float | None = None
+    drop_lng: float | None = None
+    drop_address: str | None = None
+    customer_phone: str | None = None
+    status: str = "pending"  # pending | requested | accepted | picked_up | delivered | cancelled
+    delivery_partner_id: PydanticObjectId | None = None
+    delivery_accepted: bool = False
+    delivery_tried: list[PydanticObjectId] = Field(default_factory=list)
+    delivery_requested_at: datetime | None = None
+    delivery_otp: str | None = None
+    rider_lat: float | None = None
+    rider_lng: float | None = None
+    delivery_fee: float = 0.0
+    rider_payout: float | None = None
+    sopzy_commission: float | None = None
+    route_distance_km: float | None = None
+    route_duration_min: float | None = None
+    # Last leg: final store -> customer drop.
+    drop_leg_distance_km: float | None = None
+    drop_leg_duration_min: float | None = None
+    route_provider: str = "haversine"
+    route_optimize_by: str = "eta"
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    class Settings:
+        name = "delivery_trips"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel([("trip_id", ASCENDING)], unique=True, name="trip_id_unique"),
+            IndexModel([("delivery_partner_id", ASCENDING), ("status", ASCENDING)], name="trip_partner_status"),
+            IndexModel([("group_id", ASCENDING)], name="trip_group"),
+        ]
+
+
+class Settlement(Document):
+    """Money owed to one store or one rider for one order/group.
+
+    Created when payment succeeds. Rates are snapshotted so later setting
+    changes never rewrite history. Net is what actually gets transferred.
+    """
+
+    key: str
+    kind: str  # store | rider
+    order_id: str | None = None
+    group_id: str | None = None
+    trip_id: str | None = None
+    store: PydanticObjectId | None = None
+    store_name: str | None = None
+    partner: PydanticObjectId | None = None
+    partner_name: str | None = None
+    customer: PydanticObjectId | None = None
+    payment_method: str = "upi"
+    payment_ref: str | None = None
+    order_total: float = 0.0
+    items_value: float = 0.0
+    gst_amount: float = 0.0
+    delivery_fee: float = 0.0
+    gross: float = 0.0
+    commission: float = 0.0
+    commission_gst: float = 0.0
+    pg_base: float = 0.0
+    pg_rate: float = 0.0
+    pg_fee: float = 0.0
+    pg_gst: float = 0.0
+    pg_source: str = "configured"  # configured | provider | none
+    transfer_fee: float = 0.0
+    transfer_gst: float = 0.0
+    tds: float = 0.0
+    refund_amount: float = 0.0
+    net_amount: float = 0.0
+    status: str = "pending"  # pending | paid | cancelled
+    paid_at: datetime | None = None
+    transfer_ref: str | None = None
+    notes: str | None = None
+    rates: dict[str, float] = Field(default_factory=dict)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    class Settings:
+        name = "settlements"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel([("key", ASCENDING)], unique=True, name="settlement_key_unique"),
+            IndexModel([("store", ASCENDING), ("created_at", ASCENDING)], name="settlement_store_created"),
+            IndexModel([("partner", ASCENDING), ("created_at", ASCENDING)], name="settlement_partner_created"),
+            IndexModel([("kind", ASCENDING), ("status", ASCENDING), ("created_at", ASCENDING)], name="settlement_kind_status"),
+        ]
+
+
 class PlatformSettings(Document):
     key: Indexed(str, unique=True)  # type: ignore[valid-type]
     base_pay: float = 20.0
@@ -520,6 +792,21 @@ class PlatformSettings(Document):
     cust_base: float = 25.0
     cust_per_km: float = 7.0
     cust_free_km: float = 2.0
+    delivery_gst_percent: float = 18.0
+    multi_store_enabled: bool = True
+    max_stores_per_order: int = 2
+    multi_store_radius_km: float = 3.0
+    multi_store_max_gap_km: float = 2.0
+    route_optimize_by: str = "eta"
+    store_commission_percent: float = 10.0
+    commission_gst_percent: float = 18.0
+    pg_fee_percent: float = 0.0
+    gateway_gst_percent: float = 18.0
+    transfer_fee: float = 0.0
+    transfer_fee_gst_percent: float = 18.0
+    rider_tds_percent: float = 0.0
+    referral_bonus_amount: float = 100.0
+    referral_required_deliveries: int = 1
     updated_at: datetime | None = None
 
     class Settings:
@@ -588,4 +875,22 @@ class Coupon(Document):
         indexes: ClassVar[list[IndexModel]] = [
             IndexModel([("store", ASCENDING)], name="coupon_store_index"),
             IndexModel([("customer", ASCENDING)], name="coupon_customer_index"),
+        ]
+
+
+class Wishlist(Document):
+    # Customer app hearts. kind=item -> MenuItem id, kind=store -> Store id.
+    customer: PydanticObjectId
+    kind: str = "item"  # item | store
+    ref_id: str
+    created_at: datetime | None = None
+
+    class Settings:
+        name = "wishlists"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel(
+                [("customer", ASCENDING), ("kind", ASCENDING), ("ref_id", ASCENDING)],
+                unique=True,
+                name="wishlist_customer_kind_ref",
+            ),
         ]

@@ -76,6 +76,7 @@ export interface Store {
   logo: string;
   address: string;
   status: boolean;
+  pos_enabled?: boolean;
   admin_username: string;
   store_url?: string;
   store_id?: string;
@@ -87,12 +88,14 @@ export interface Store {
   gst_enabled?: boolean;
   gst_percent?: number;
   gst_inclusive?: boolean;
+  gst_exempt?: boolean;
   allow_captain_print?: boolean;
   ask_before_print?: boolean;
   allow_order_delete?: boolean;
   phonepe_mid?: string | null;
   auto_qr?: boolean;
   show_in_app?: boolean | null;
+  pure_veg?: boolean;
   court_code?: string | null;
   food_court_id?: string | null;
   revenue_percent?: number;
@@ -111,6 +114,7 @@ export interface CreateStorePayload {
   address: string;
   admin_username: string;
   admin_password: string;
+  pos_enabled?: boolean;
   type?: StoreType;
   court_code?: string | null;
   revenue_percent?: number | null;
@@ -150,6 +154,7 @@ export interface MenuItem {
   image: string;
   status: boolean;
   store: string;
+  is_veg?: boolean;
   variants?: MenuItemVariant[];
   add_ons?: MenuItemAddOn[];
   is_combo?: boolean;
@@ -186,6 +191,7 @@ export interface CreateMenuItemPayload {
   offer_type?: "none" | "percent" | "bogo";
   bogo_buy_x?: number;
   bogo_get_y?: number;
+  is_veg?: boolean;
 }
 
 export interface UpdateMenuItemPayload {
@@ -204,6 +210,7 @@ export interface UpdateMenuItemPayload {
   offer_type?: "none" | "percent" | "bogo";
   bogo_buy_x?: number;
   bogo_get_y?: number;
+  is_veg?: boolean;
 }
 
 // Order types
@@ -249,12 +256,16 @@ export interface OrderItem {
   addons?: MenuItemAddOn[];
   added_batch?: number;
   status?: string;
+  counter?: string | null;
+  counter_name?: string | null;
+  counter_status?: "pending" | "ready";
 }
 
 export interface Order {
   _id: string;
   order_id: string;
   store: string;
+  hall?: string | null;
   user_id: string;
   taken_by?: string;
   taken_by_name?: string;
@@ -273,6 +284,11 @@ export interface Order {
   gst_percent?: number;
   gst_amount?: number;
   gst_inclusive?: boolean;
+  gst_exempt?: boolean;
+  taxable_value?: number;
+  cgst_amount?: number;
+  sgst_amount?: number;
+  exempt_amount?: number;
   discount_amount?: number;
   free_delivery_by_store?: boolean;
   wallet_amount?: number;
@@ -299,6 +315,11 @@ export interface Order {
   ready_by?: string | null;
   rider_lat?: number | null;
   rider_lng?: number | null;
+  rider_payout?: number | null;
+  sopzy_commission?: number | null;
+  group_id?: string | null;
+  group_total?: number | null;
+  pickup_ready_at?: string | null;
 }
 
 export interface CreateOrderPayload {
@@ -375,6 +396,28 @@ export interface CreateBannerPayload {
   active?: boolean;
 }
 
+export type AdPlacement = "sidebar" | "top" | "stores" | "customer_popup";
+export type AdMediaType = "image" | "video";
+
+export interface Ad {
+  _id: string;
+  slot: AdPlacement;
+  media_type: AdMediaType;
+  media_url: string;
+  title: string;
+  active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CreateAdPayload {
+  slot: AdPlacement;
+  media_type: AdMediaType;
+  media_url: string;
+  title?: string;
+  active?: boolean;
+}
+
 // Theatre service details collected before ordering
 export type TheatreServiceType = "self" | "deliver";
 
@@ -413,8 +456,11 @@ export interface CartCharges {
   subtotal: number;
   gstEnabled: boolean;
   gstInclusive: boolean;
+  gstExempt: boolean;
   gstPercent: number;
   gstAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
   deliveryFee: number;
   total: number;
 }

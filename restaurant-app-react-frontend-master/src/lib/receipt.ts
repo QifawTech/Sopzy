@@ -9,6 +9,10 @@ export interface ReceiptData {
   gstPercent?: number;
   gstAmount?: number;
   gstInclusive?: boolean;
+  gstExempt?: boolean;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  gstin?: string;
   deliveryFee?: number;
   total: number;
   date: string;
@@ -119,6 +123,7 @@ export function buildEscPosReceipt(data: ReceiptData): Uint8Array {
   addLine(divider);
   addLine(formatLine("Order ID:", data.orderId, width));
   addLine(formatLine("Date:", data.date, width));
+  if (data.gstin) addLine(formatLine("GSTIN:", data.gstin, width));
   if (data.theatreService) {
     addLine(formatLine("Service:", data.theatreService.service === "deliver" ? "Deliver to Seat" : "Self Pickup", width));
     if (data.theatreService.service === "deliver") {
@@ -156,10 +161,19 @@ export function buildEscPosReceipt(data: ReceiptData): Uint8Array {
   const escDiscount = data.discountAmount ?? 0;
   const escWallet = data.walletAmount ?? 0;
   const escCoupon = data.couponAmount ?? 0;
-  const escGstAdds = escGstAmount > 0 && !data.gstInclusive;
-  if (escGstAdds || escDeliveryFee > 0 || escDiscount > 0 || escWallet > 0 || escCoupon > 0 || data.freeDelivery) {
-    addLine(formatLine("Subtotal:", "Rs." + fmt(data.subtotal ?? data.total), width));
-    if (escGstAdds) addLine(formatLine(`GST (${data.gstPercent ?? 0}%):`, "Rs." + fmt(escGstAmount), width));
+  const escGstShown = escGstAmount > 0;
+  const escNetSubtotal = data.gstInclusive
+    ? (data.subtotal ?? data.total) - escGstAmount
+    : (data.subtotal ?? data.total);
+  const escCgst = data.cgstAmount ?? escGstAmount / 2;
+  const escSgst = data.sgstAmount ?? escGstAmount - escCgst;
+  if (escGstShown || escDeliveryFee > 0 || escDiscount > 0 || escWallet > 0 || escCoupon > 0 || data.freeDelivery || data.gstExempt) {
+    addLine(formatLine("Subtotal:", "Rs." + fmt(escNetSubtotal), width));
+    if (escGstShown) {
+      addLine(formatLine(`${data.gstInclusive ? "Incl. CGST" : "CGST"} (${(data.gstPercent ?? 0) / 2}%):`, "Rs." + fmt(escCgst), width));
+      addLine(formatLine(`${data.gstInclusive ? "Incl. SGST" : "SGST"} (${(data.gstPercent ?? 0) / 2}%):`, "Rs." + fmt(escSgst), width));
+    }
+    if (data.gstExempt) addLine(formatLine("GST:", "Exempt", width));
     if (escDeliveryFee > 0) addLine(formatLine("Delivery Fee:", "Rs." + fmt(escDeliveryFee), width));
     if (data.freeDelivery && escDeliveryFee > 0) addLine(formatLine("Delivery FREE:", "Rs." + fmt(escDeliveryFee), width));
     if (escDiscount > 0) addLine(formatLine("Discount:", "-Rs." + fmt(escDiscount), width));
@@ -172,10 +186,6 @@ export function buildEscPosReceipt(data: ReceiptData): Uint8Array {
   addLine(formatLine("TOTAL:", "Rs." + fmt(data.total), width));
   add(cmd(GS, 0x21, 0x00));
   add(cmd(ESC, 0x45, 0));
-
-  if (escGstAmount > 0 && data.gstInclusive) {
-    addLine(formatLine(`Incl. GST (${data.gstPercent ?? 0}%):`, "Rs." + fmt(escGstAmount), width));
-  }
 
   const refunded = data.refundedAmount ?? 0;
   if (refunded > 0) {
@@ -239,22 +249,23 @@ export function buildHtmlReceipt(data: ReceiptData): string {
   const discountAmount = data.discountAmount ?? 0;
   const walletAmount = data.walletAmount ?? 0;
   const couponAmount = data.couponAmount ?? 0;
-  const gstAdds = gstAmount > 0 && !data.gstInclusive;
+  const gstShown = gstAmount > 0;
+  const netSubtotal = data.gstInclusive
+    ? (data.subtotal ?? data.total) - gstAmount
+    : (data.subtotal ?? data.total);
+  const cgstAmount = data.cgstAmount ?? gstAmount / 2;
+  const sgstAmount = data.sgstAmount ?? gstAmount - cgstAmount;
   const breakdownRows =
-    gstAdds || deliveryFee > 0 || discountAmount > 0 || walletAmount > 0 || couponAmount > 0 || data.freeDelivery
-      ? `<div class="info-row"><span>Subtotal:</span><span>Rs.${fmt(data.subtotal ?? data.total)}</span></div>` +
-        (gstAdds ? `<div class="info-row"><span>GST (${data.gstPercent ?? 0}%):</span><span>Rs.${fmt(gstAmount)}</span></div>` : "") +
+    gstShown || deliveryFee > 0 || discountAmount > 0 || walletAmount > 0 || couponAmount > 0 || data.freeDelivery || data.gstExempt
+      ? `<div class="info-row"><span>Subtotal:</span><span>Rs.${fmt(netSubtotal)}</span></div>` +
+        (gstShown ? `<div class="info-row"><span>${data.gstInclusive ? "Incl. CGST" : "CGST"} (${(data.gstPercent ?? 0) / 2}%):</span><span>Rs.${fmt(cgstAmount)}</span></div><div class="info-row"><span>${data.gstInclusive ? "Incl. SGST" : "SGST"} (${(data.gstPercent ?? 0) / 2}%):</span><span>Rs.${fmt(sgstAmount)}</span></div>` : "") +
+        (data.gstExempt ? `<div class="info-row"><span>GST:</span><span>Exempt</span></div>` : "") +
         (deliveryFee > 0 ? `<div class="info-row"><span>Delivery Fee:</span><span>Rs.${fmt(deliveryFee)}</span></div>` : "") +
         (data.freeDelivery && deliveryFee > 0 ? `<div class="info-row"><span>Delivery FREE:</span><span>Rs.${fmt(deliveryFee)}</span></div>` : "") +
         (discountAmount > 0 ? `<div class="info-row"><span>Discount:</span><span>-Rs.${fmt(discountAmount)}</span></div>` : "") +
         (walletAmount > 0 ? `<div class="info-row"><span>Wallet:</span><span>-Rs.${fmt(walletAmount)}</span></div>` : "") +
         (couponAmount > 0 ? `<div class="info-row"><span>Coupon${data.couponCode ? ` (${data.couponCode})` : ""}:</span><span>-Rs.${fmt(couponAmount)}</span></div>` : "")
       : "";
-  const inclGstRow =
-    gstAmount > 0 && data.gstInclusive
-      ? `<div class="info-row"><span>Incl. GST (${data.gstPercent ?? 0}%):</span><span>Rs.${fmt(gstAmount)}</span></div>`
-      : "";
-
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -327,6 +338,7 @@ export function buildHtmlReceipt(data: ReceiptData): string {
   <div class="divider"></div>
   <div class="info-row"><span>Order ID:</span><span>${data.orderId}</span></div>
   <div class="info-row"><span>Date:</span><span>${data.date}</span></div>
+  ${data.gstin ? `<div class="info-row"><span>GSTIN:</span><span>${data.gstin}</span></div>` : ""}
   ${
     data.customerMobile
       ? `<div class="info-row"><span>Mobile:</span><span>${data.customerMobile}</span></div>`
@@ -366,7 +378,6 @@ export function buildHtmlReceipt(data: ReceiptData): string {
   <div class="divider"></div>
   ${breakdownRows}
   <div class="total-row"><span>TOTAL:</span><span>Rs.${fmt(data.total)}</span></div>
-  ${inclGstRow}
   ${(data.refundedAmount ?? 0) > 0 ? `<div class="divider"></div>
   <div class="info-row"><span>*** REFUND ***</span><span></span></div>` +
     (data.refundItems ?? []).map((r) => `<div class="info-row"><span>${r.quantity} x ${r.variant ? `${r.item_name} (${r.variant})` : r.item_name}</span><span>Rs.${fmt(r.amount)}</span></div>`).join("") +

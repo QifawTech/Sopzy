@@ -73,6 +73,13 @@ const runningLineTag = (status: string): string => {
 function buildReceiptFromOrder(order: Order | null, chargeConfig: ChargeConfig): ReceiptData | null {
   if (!order) return null;
   const storeName = localStorage.getItem("store_name") || "Store";
+  const gstin = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("store") || "{}").gstin || "";
+    } catch {
+      return "";
+    }
+  })();
   const orderId = order.order_id || (order as any)._id || "";
   return {
     storeName,
@@ -90,6 +97,10 @@ function buildReceiptFromOrder(order: Order | null, chargeConfig: ChargeConfig):
     gstPercent: order.gst_percent,
     gstAmount: order.gst_amount,
     gstInclusive: order.gst_inclusive,
+    gstExempt: order.gst_exempt,
+    cgstAmount: order.cgst_amount,
+    sgstAmount: order.sgst_amount,
+    gstin,
     deliveryFee: order.delivery_fee,
     discountAmount: order.discount_amount ?? 0,
     freeDelivery: !!order.free_delivery_by_store,
@@ -132,6 +143,8 @@ const CaptainPosPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [heldOrders, setHeldOrders] = useState<CafeOrderItem[]>([]);
   const [openOrders, setOpenOrders] = useState<Order[]>([]);
+  const [prepOrder, setPrepOrder] = useState<Order | null>(null);
+  const [prepMins, setPrepMins] = useState("20");
   const prevStatuses = useRef<Map<string, string>>(new Map());
   const primed = useRef(false);
   const [addTargetId, setAddTargetId] = useState<string>("");
@@ -332,6 +345,54 @@ const CaptainPosPage: React.FC = () => {
       fetchOpenOrders();
     } catch (e: unknown) {
       toast.error((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Failed to hand over");
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleStatusUpdate = async (orderId: string, status: "preparing" | "ready", prepMinutes?: number): Promise<void> => {
+    setIsProcessing(true);
+    try {
+      await orderApi.updateStatus(orderId, { status, ...(prepMinutes !== undefined ? { prep_minutes: prepMinutes } : {}) });
+      toast.success(
+        status === "preparing"
+          ? prepMinutes !== undefined ? `Order accepted — ready in ${prepMinutes} min` : "Order accepted"
+          : "Order ready"
+      );
+      fetchOpenOrders();
+    } catch (e: unknown) {
+      toast.error((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Failed to update order");
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const openPrepAccept = (order: Order): void => {
+    setPrepOrder(order);
+    setPrepMins(order.prep_minutes ? String(order.prep_minutes) : "20");
+  };
+
+  const confirmPrepAccept = async (): Promise<void> => {
+    if (!prepOrder) return;
+    const mins = Number(prepMins);
+    if (!Number.isInteger(mins) || mins < 5 || mins > 90) {
+      toast.error("Enter minutes from 5 to 90");
+      return;
+    }
+    const order = prepOrder;
+    setPrepOrder(null);
+    await handleStatusUpdate(order.order_id, "preparing", mins);
+  };
+
+  const handleReject = async (orderId: string): Promise<void> => {
+    if (!window.confirm("Reject this order? Any paid amount will be recorded as refunded.")) return;
+    setIsProcessing(true);
+    try {
+      await orderApi.rejectOrder(orderId);
+      toast.success(`${orderId} rejected`);
+      fetchOpenOrders();
+    } catch (e: unknown) {
+      toast.error((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Failed to reject order");
     } finally {
       setIsProcessing(false);
     }
@@ -646,6 +707,26 @@ const CaptainPosPage: React.FC = () => {
     ? Math.min(couponInfo.value, Math.max(0, round2(baseBill - feeWaived - discountCapped)))
     : 0;
   const billTotal = round2(Math.max(0, baseBill - feeWaived - discountCapped - couponMealOff));
+  const summaryGst = payTarget
+    ? {
+        amount: round2(payTarget.gst_amount ?? 0),
+        percent: payTarget.gst_percent ?? 0,
+        inclusive: !!payTarget.gst_inclusive,
+        exempt: !!payTarget.gst_exempt,
+        cgst: round2(payTarget.cgst_amount ?? (payTarget.gst_amount ?? 0) / 2),
+        sgst: round2(
+          payTarget.sgst_amount ??
+            (payTarget.gst_amount ?? 0) - (payTarget.cgst_amount ?? (payTarget.gst_amount ?? 0) / 2)
+        ),
+      }
+    : {
+        amount: charges.gstAmount,
+        percent: charges.gstPercent,
+        inclusive: charges.gstInclusive,
+        exempt: charges.gstExempt,
+        cgst: charges.cgstAmount,
+        sgst: charges.sgstAmount,
+      };
 
   const handleCouponCheck = async (): Promise<void> => {
     const code = couponInput.trim().toUpperCase();
@@ -1301,8 +1382,28 @@ const CaptainPosPage: React.FC = () => {
                     )}
                     <div className="flex justify-between text-sm">
                       <span className="text-subtle">{targetOrder ? "New items" : "Subtotal"}</span>
-                      <span className="font-medium text-heading">{formatCurrency(charges.subtotal)}</span>
+                      <span className="font-medium text-heading">
+                        {formatCurrency(charges.gstInclusive ? charges.subtotal - charges.gstAmount : charges.subtotal)}
+                      </span>
                     </div>
+                    {summaryGst.amount > 0 && (
+                      <>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-subtle">{summaryGst.inclusive ? "Incl. CGST" : "CGST"} ({summaryGst.percent / 2}%)</span>
+                          <span className="font-medium text-heading">{formatCurrency(summaryGst.cgst)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-subtle">{summaryGst.inclusive ? "Incl. SGST" : "SGST"} ({summaryGst.percent / 2}%)</span>
+                          <span className="font-medium text-heading">{formatCurrency(summaryGst.sgst)}</span>
+                        </div>
+                      </>
+                    )}
+                    {summaryGst.exempt && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-subtle">GST</span>
+                        <span className="font-medium text-heading">Exempt</span>
+                      </div>
+                    )}
                     {(!isRestaurant || payTarget) && (
                       <div className="space-y-1.5 pt-1">
                         <div className="flex items-center justify-between gap-2">
@@ -1604,6 +1705,33 @@ const CaptainPosPage: React.FC = () => {
                       <p className="text-[11px] text-subtle truncate">
                         {o.restaurant_service?.location?.address || "Delivery"} · {o.customer_phone || "no phone"}
                       </p>
+                      {isCafe && (o.status === "pending" || o.status === "confirmed") && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); openPrepAccept(o); }}
+                          disabled={isProcessing}
+                          className="w-full px-2 py-1.5 text-xs font-semibold rounded-lg bg-heading text-white hover:opacity-90 disabled:opacity-50"
+                        >
+                          Accept Order
+                        </button>
+                      )}
+                      {isCafe && o.status === "preparing" && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); void handleStatusUpdate(o.order_id, "ready"); }}
+                          disabled={isProcessing}
+                          className="w-full px-2 py-1.5 text-xs font-semibold rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
+                        >
+                          Mark Ready
+                        </button>
+                      )}
+                      {isCafe && ["pending", "confirmed", "preparing", "ready"].includes(o.status) && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); void handleReject(o.order_id); }}
+                          disabled={isProcessing}
+                          className="w-full px-2 py-1.5 text-xs font-semibold rounded-lg border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        >
+                          Reject Order
+                        </button>
+                      )}
                       {!o.delivery_partner_id ? (
                         <div className="space-y-1.5">
                           <p className="text-[11px] text-subtle">No auto rider found — pick manually.</p>
@@ -1805,6 +1933,56 @@ const CaptainPosPage: React.FC = () => {
           addCustomizedToCart(item, variantName, variantPrice, addons, quantity)
         }
       />
+      {prepOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setPrepOrder(null)}>
+          <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-semibold text-heading">Accept #{prepOrder.order_id.toUpperCase()}?</h3>
+            <p className="mt-1 text-sm text-subtle">How many minutes to be ready?</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {[15, 20, 25, 30, 35].map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setPrepMins(String(m))}
+                  className={`px-3 py-1.5 text-sm font-semibold rounded-full border transition-colors ${
+                    prepMins === String(m)
+                      ? "bg-coral text-white border-coral"
+                      : "border-card-border text-heading hover:bg-muted-bg"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="number"
+                min={5}
+                max={90}
+                value={prepMins}
+                onChange={(e) => setPrepMins(e.target.value)}
+                className="w-full rounded-lg border border-card-border px-3 py-2 text-sm text-heading outline-none focus:border-coral"
+                placeholder="Minutes (5-90)"
+              />
+              <span className="text-sm text-subtle">min</span>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={() => setPrepOrder(null)}
+                className="flex-1 px-4 py-2 text-sm font-medium rounded-lg border border-card-border text-heading hover:bg-muted-bg transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void confirmPrepAccept()}
+                disabled={isProcessing}
+                className="flex-1 px-4 py-2 text-sm font-medium rounded-lg bg-coral text-white hover:bg-coral-hover transition-colors disabled:opacity-50"
+              >
+                {isProcessing ? "Accepting…" : "Accept"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showPrintAsk && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-sm bg-white rounded-xl border border-card-border overflow-hidden">

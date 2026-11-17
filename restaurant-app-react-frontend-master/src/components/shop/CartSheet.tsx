@@ -29,9 +29,8 @@ export function CartSheet({
   tableNumber,
   onTableNumber,
 }: CartSheetProps) {
-  const gstAddsToTotal = charges.gstAmount > 0 && !charges.gstInclusive;
-  const showBreakdown = gstAddsToTotal || charges.deliveryFee > 0;
-  const inclGstNote = charges.gstAmount > 0 && charges.gstInclusive;
+  const hasGst = charges.gstAmount > 0;
+  const showBreakdown = hasGst || charges.deliveryFee > 0 || charges.gstExempt;
 
   if (!isOpen) return null;
 
@@ -110,12 +109,26 @@ export function CartSheet({
               <div className="space-y-2 mb-4">
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-subtle dark:text-gray-400">Subtotal</span>
-                  <span className="font-medium text-heading dark:text-white">{formatCurrency(charges.subtotal)}</span>
+                  <span className="font-medium text-heading dark:text-white">
+                    {formatCurrency(charges.gstInclusive ? charges.subtotal - charges.gstAmount : charges.subtotal)}
+                  </span>
                 </div>
-                {gstAddsToTotal && (
+                {hasGst && (
+                  <>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-subtle dark:text-gray-400">{charges.gstInclusive ? "Incl. CGST" : "CGST"} ({charges.gstPercent / 2}%)</span>
+                      <span className="font-medium text-heading dark:text-white">{formatCurrency(charges.cgstAmount)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-subtle dark:text-gray-400">{charges.gstInclusive ? "Incl. SGST" : "SGST"} ({charges.gstPercent / 2}%)</span>
+                      <span className="font-medium text-heading dark:text-white">{formatCurrency(charges.sgstAmount)}</span>
+                    </div>
+                  </>
+                )}
+                {charges.gstExempt && (
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-subtle dark:text-gray-400">GST ({charges.gstPercent}%)</span>
-                    <span className="font-medium text-heading dark:text-white">{formatCurrency(charges.gstAmount)}</span>
+                    <span className="text-subtle dark:text-gray-400">GST</span>
+                    <span className="font-medium text-heading dark:text-white">Exempt</span>
                   </div>
                 )}
                 {charges.deliveryFee > 0 && (
@@ -128,9 +141,6 @@ export function CartSheet({
                   <span className="text-sm font-semibold text-heading dark:text-white">Total</span>
                   <span className="text-lg font-bold text-heading dark:text-white">{formatCurrency(charges.total)}</span>
                 </div>
-                {inclGstNote && (
-                  <p className="text-xs text-subtle dark:text-gray-400">Incl. GST ({charges.gstPercent}%): {formatCurrency(charges.gstAmount)}</p>
-                )}
               </div>
             ) : (
               <div className="mb-4">
@@ -138,9 +148,6 @@ export function CartSheet({
                   <span className="text-sm font-medium text-heading dark:text-white">Total</span>
                   <span className="text-lg font-bold text-heading dark:text-white">{formatCurrency(charges.total)}</span>
                 </div>
-                {inclGstNote && (
-                  <p className="text-xs text-subtle dark:text-gray-400 mt-1">Incl. GST ({charges.gstPercent}%): {formatCurrency(charges.gstAmount)}</p>
-                )}
               </div>
             )}
             <button

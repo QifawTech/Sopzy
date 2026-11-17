@@ -8,6 +8,7 @@ from app.core.config import now_ist
 from app.models.database import DeliveryPartner, Order, Store, User
 from app.models.schemas import DashboardAnalytics, DashboardStats
 from app.services.dashboard_service import get_dashboard_analytics, get_dashboard_stats
+from app.services.gst_report_service import build_gstr1, build_gstr3b
 
 router = APIRouter()
 
@@ -48,6 +49,26 @@ async def dashboard_analytics(
     _current_user: User = Depends(get_current_store_admin),
 ) -> DashboardAnalytics:
     return await get_dashboard_analytics(store_id, start_date, end_date)
+
+
+@router.get("/dashboard/store/{store_id}/gst/gstr1")
+async def gst_gstr1(
+    store_id: str,
+    start_date: date = Query(..., description="Start date (YYYY-MM-DD)"),
+    end_date: date = Query(..., description="End date (YYYY-MM-DD)"),
+    _current_user: User = Depends(get_current_store_admin),
+) -> dict:
+    return await build_gstr1(store_id, start_date, end_date)
+
+
+@router.get("/dashboard/store/{store_id}/gst/gstr3b")
+async def gst_gstr3b(
+    store_id: str,
+    start_date: date = Query(..., description="Start date (YYYY-MM-DD)"),
+    end_date: date = Query(..., description="End date (YYYY-MM-DD)"),
+    _current_user: User = Depends(get_current_store_admin),
+) -> dict:
+    return await build_gstr3b(store_id, start_date, end_date)
 
 
 @router.get("/dashboard/super-admin/overview")

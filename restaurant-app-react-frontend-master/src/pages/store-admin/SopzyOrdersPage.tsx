@@ -4,7 +4,7 @@ import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { OrdersTable } from "@/components/store-admin/orders/OrdersTable";
 import { Pagination } from "@/components/shared/Pagination";
 import { useAdminOrders, DEFAULT_PAGE_SIZE } from "@/lib/queries";
-import { isRestaurantStore, isFoodStore } from "@/lib/storeType";
+import { isAppOrderStore, isQuickServeStore, isRestaurantStore } from "@/lib/storeType";
 import { storeApi } from "@/lib/api";
 
 export default function SopzyOrdersPage() {
@@ -22,11 +22,11 @@ export default function SopzyOrdersPage() {
   const orders = data?.items ?? [];
   const total = data?.total ?? 0;
 
-  if (!isFoodStore()) {
+  if (!isAppOrderStore()) {
     return (
       <div className="space-y-6">
         <Breadcrumb items={[{ label: localStorage.getItem("store_name") || "Store" }, { label: "Sopzy Orders" }]} />
-        <p className="text-sm text-subtle text-center py-10">Sopzy orders are for restaurant and cafe stores only.</p>
+        <p className="text-sm text-subtle text-center py-10">Sopzy orders are for restaurant, cafe and tea shops only.</p>
       </div>
     );
   }
@@ -41,7 +41,7 @@ export default function SopzyOrdersPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-heading">Sopzy Orders</h1>
       </div>
-      <OrdersTable orders={orders} isRestaurant={isRestaurantStore()} showStatus={isFoodStore()} variant="app" canDelete={canDelete} onDeleted={() => refetch()} />
+      <OrdersTable orders={orders} isRestaurant={isRestaurantStore()} showStatus variant="app" canDelete={canDelete} onDeleted={() => refetch()} quickServe={isQuickServeStore()} onChanged={() => refetch()} />
       <Pagination page={page} total={total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} />
     </div>
   );

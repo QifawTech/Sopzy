@@ -18,8 +18,10 @@ export function EditStoreDialog({ isOpen, store, onClose, onSuccess }: EditStore
   const [phone, setPhone] = useState("");
   const [type, setType] = useState<StoreType>("restaurant");
   const [status, setStatus] = useState(true);
+  const [posEnabled, setPosEnabled] = useState(true);
   const [allowDelete, setAllowDelete] = useState(false);
   const [showInApp, setShowInApp] = useState<boolean | null>(null);
+  const [pureVeg, setPureVeg] = useState(false);
   const [mid, setMid] = useState("");
   const [address, setAddress] = useState("");
   const [shopLat, setShopLat] = useState<number | null>(null);
@@ -33,6 +35,7 @@ export function EditStoreDialog({ isOpen, store, onClose, onSuccess }: EditStore
       setPhone(store.phone);
       setType(store.type);
       setStatus(store.status);
+      setPosEnabled(store.pos_enabled !== false);
       setAllowDelete(!!store.allow_order_delete);
       setShowInApp(store.show_in_app ?? null);
       setMid(store.phonepe_mid ?? "");
@@ -48,7 +51,7 @@ export function EditStoreDialog({ isOpen, store, onClose, onSuccess }: EditStore
     e.preventDefault();
     setIsLoading(true);
     try {
-      await storeApi.update(store._id, { name, email, phone, type, status, address, lat: shopLat, lng: shopLng, allow_order_delete: allowDelete, phonepe_mid: mid.trim() || null, show_in_app: showInApp });
+      await storeApi.update(store._id, { name, email, phone, type, status, pos_enabled: posEnabled, address, lat: shopLat, lng: shopLng, allow_order_delete: allowDelete, phonepe_mid: mid.trim() || null, show_in_app: showInApp });
       toast.success("Store updated successfully");
       onSuccess();
       onClose();
@@ -92,6 +95,10 @@ export function EditStoreDialog({ isOpen, store, onClose, onSuccess }: EditStore
           <div className="flex items-center gap-2">
             <input type="checkbox" id="store-status" checked={status} onChange={(e) => setStatus(e.target.checked)} className="w-4 h-4" />
             <label htmlFor="store-status" className="text-sm text-heading">Active</label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input type="checkbox" id="store-pos-enabled" checked={posEnabled} onChange={(e) => setPosEnabled(e.target.checked)} className="w-4 h-4" />
+            <label htmlFor="store-pos-enabled" className="text-sm text-heading">POS enabled (uncheck for food-app-only store)</label>
           </div>
           <div className="flex items-center gap-2">
             <input type="checkbox" id="store-allow-delete" checked={allowDelete} onChange={(e) => setAllowDelete(e.target.checked)} className="w-4 h-4" />

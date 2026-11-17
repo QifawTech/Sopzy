@@ -26,6 +26,50 @@ router = APIRouter()
 QR_EXPIRY_SECONDS = 300
 
 
+def _apply_gst(order: Order, subtotal: float, store: Store | None) -> None:
+    if store is None or not store.gst_enabled:
+        order.gst_percent = 0
+        order.gst_amount = 0
+        order.gst_inclusive = False
+        order.gst_exempt = False
+        order.taxable_value = round(subtotal, 2)
+        order.cgst_amount = 0
+        order.sgst_amount = 0
+        order.exempt_amount = 0
+        return
+    if store.gst_exempt:
+        order.gst_percent = 0
+        order.gst_amount = 0
+        order.gst_inclusive = False
+        order.gst_exempt = True
+        order.taxable_value = 0
+        order.cgst_amount = 0
+        order.sgst_amount = 0
+        order.exempt_amount = round(subtotal, 2)
+        return
+    order.gst_percent = store.gst_percent or 0
+    if store.gst_inclusive:
+        gst = (
+            round(subtotal * (order.gst_percent / (100 + order.gst_percent)), 2)
+            if order.gst_percent > 0
+            else 0
+        )
+        order.gst_amount = gst
+        order.gst_inclusive = True
+        order.subtotal = round(subtotal - gst, 2)
+        order.taxable_value = order.subtotal
+    else:
+        gst = round(subtotal * order.gst_percent / 100, 2)
+        order.gst_amount = gst
+        order.gst_inclusive = False
+        order.taxable_value = round(subtotal, 2)
+    order.gst_exempt = False
+    order.cgst_amount = round(gst / 2, 2)
+    order.sgst_amount = round(gst - order.cgst_amount, 2)
+    order.exempt_amount = 0
+
+
+
 async def _get_cafe_order(order_id: str, current_user: User) -> Order:
     order: Order | None = None
     try:
@@ -158,16 +202,13 @@ async def add_items_to_order(
     order.subtotal = subtotal
 
     config_store = await Store.find_one(Store.id == order.store)
-    if config_store and config_store.gst_enabled:
-        order.gst_percent = config_store.gst_percent or 0
-        if config_store.gst_inclusive:
-            order.gst_amount = round(subtotal * (order.gst_percent / (100 + order.gst_percent)), 2) if order.gst_percent > 0 else 0
-            order.subtotal = round(subtotal - order.gst_amount, 2)
-        else:
-            order.gst_amount = round(subtotal * (order.gst_percent / 100), 2)
-        order.order_total = round(subtotal + order.gst_amount + order.delivery_fee, 2)
-    else:
-        order.order_total = round(subtotal + order.delivery_fee, 2)
+    _apply_gst(order, subtotal, config_store)
+    order.order_total = round(
+        float(order.subtotal or subtotal)
+        + float(order.gst_amount or 0)
+        + float(order.delivery_fee or 0),
+        2,
+    )
 
     order.updated_at = datetime.now(UTC)
     await order.save()
@@ -408,19 +449,13 @@ async def update_held_order_items(
     order.subtotal = subtotal
 
     config_store = await Store.find_one(Store.id == order.store)
-    if config_store and config_store.gst_enabled:
-        order.gst_percent = config_store.gst_percent or 0
-        if config_store.gst_inclusive:
-            order.gst_amount = round(subtotal * (order.gst_percent / (100 + order.gst_percent)), 2) if order.gst_percent > 0 else 0
-            order.subtotal = round(subtotal - order.gst_amount, 2)
-        else:
-            order.gst_amount = round(subtotal * (order.gst_percent / 100), 2)
-        order.gst_inclusive = config_store.gst_inclusive
-    else:
-        order.gst_percent = 0
-        order.gst_amount = 0
-
-    order.order_total = round(subtotal + (order.delivery_fee or 0) + (order.gst_amount or 0), 2)
+    _apply_gst(order, subtotal, config_store)
+    order.order_total = round(
+        float(order.subtotal or subtotal)
+        + float(order.gst_amount or 0)
+        + float(order.delivery_fee or 0),
+        2,
+    )
     order.updated_at = datetime.now(UTC)
     if order.status == "pending":
         order.status = "held"

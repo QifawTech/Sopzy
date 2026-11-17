@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Plus, Minus, Loader2, Search, Banknote, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
+import { HallLiveOrdersPanel } from "@/components/store-admin/orders/HallLiveOrdersPanel";
 import { foodcourtApi, menuApi, tspApi, type FoodCourtCounter } from "@/lib/api";
 import type { MenuItem } from "@/types";
 import { useHallCart, type HallCartLine } from "./useHallCart";
@@ -183,23 +184,23 @@ export default function BillDeskPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4 lg:h-[calc(100vh-4rem)]">
       <Breadcrumb items={[{ label: hallName }, { label: "Bill Desk" }]} />
       {lastToken && (
-        <div className="p-4 rounded-xl bg-green-50 border border-green-200 text-center">
+        <div className="shrink-0 p-4 rounded-xl bg-green-50 border border-green-200 text-center">
           <p className="text-sm text-subtle">Token</p>
           <p className="text-3xl font-extrabold text-heading">{lastToken.token}</p>
           <p className="text-sm font-semibold text-heading">Rs. {lastToken.total}</p>
         </div>
       )}
       {pendingCount > 0 && (
-        <div className="p-3 rounded-xl bg-yellow-50 border border-yellow-200 text-center text-sm font-bold text-yellow-800">
+        <div className="shrink-0 p-3 rounded-xl bg-yellow-50 border border-yellow-200 text-center text-sm font-bold text-yellow-800">
           {pendingCount} unpaid scanner {pendingCount === 1 ? "order" : "orders"} — collect cash in Orders
         </div>
       )}
-      <div className="flex flex-col lg:flex-row gap-4 items-start">
-        <div className="flex-1 min-w-0 w-full space-y-4">
-      <div className="flex items-center gap-2 px-3 py-2.5 bg-white border border-card-border rounded-xl">
+      <div className="flex flex-col items-start gap-4 lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden">
+        <div className="flex w-full flex-col gap-4 lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+      <div className="flex shrink-0 items-center gap-2 px-3 py-2.5 bg-white border border-card-border rounded-xl">
         <Search size={16} className="text-subtle" />
         <input
           value={query}
@@ -208,8 +209,8 @@ export default function BillDeskPage() {
           className="flex-1 text-sm outline-none bg-transparent"
         />
       </div>
-      {loadError && <p className="text-xs text-danger">{loadError}</p>}
-      <div>
+      {loadError && <p className="shrink-0 text-xs text-danger">{loadError}</p>}
+      <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
         <p className="text-sm font-semibold text-heading mb-2">{q ? `Results for "${query}"` : "Dishes"}</p>
         <div className="grid grid-cols-3 md:grid-cols-4 gap-3">
           {gridItems.length === 0 && <p className="text-sm text-subtle col-span-full">No dishes.</p>}
@@ -236,7 +237,7 @@ export default function BillDeskPage() {
         </div>
       </div>
         </div>
-        <div className="w-full lg:w-96 shrink-0 p-4 bg-white rounded-xl border border-card-border h-fit sticky top-4">
+        <div className="w-full shrink-0 overflow-y-auto rounded-xl border border-card-border bg-white p-4 lg:h-full lg:w-96">
           <p className="text-sm font-semibold text-heading mb-2">Order summary ({cart.reduce((s, l) => s + l.qty, 0)} items)</p>
           {cart.length === 0 && <p className="text-xs text-subtle">Tap + on dishes, pick Dine-in or Takeaway.</p>}
           {cart.map((l, idx) => (
@@ -356,6 +357,7 @@ export default function BillDeskPage() {
           )}
         </div>
       </div>
+      <HallLiveOrdersPanel hallId={hallId} />
       {deskQr && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setDeskQr(null)}>
           <div className="bg-white rounded-2xl w-full max-w-xs p-6 space-y-3 text-center" onClick={(e) => e.stopPropagation()}>

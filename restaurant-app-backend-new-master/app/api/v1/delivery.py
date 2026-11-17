@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import get_current_super_admin, require_roles
-from app.models.database import DeliveryPartner, Order, User
+from app.models.database import DeliveryPartner, DeliveryTrip, Order, Store, User
 from app.models.schemas import (
     CompleteDeliveryRequest,
     DeliveryPartnerSelfUpdate,
@@ -13,6 +13,7 @@ from app.services.order_service import (
     complete_delivery,
     get_delivery_pay,
     reject_delivery_request,
+    rider_pay_breakdown,
     save_delivery_pay,
     update_partner_location,
 )
@@ -31,17 +32,108 @@ async def _get_my_partner(current_user: User) -> DeliveryPartner:
     return partner
 
 
-@router.get("/delivery/orders", response_model=list[Order])
+@router.get("/delivery/orders")
 async def my_deliveries(
     current_user: User = Depends(require_roles("delivery_partner")),
-) -> list[Order]:
+) -> list[dict]:
     partner = await _get_my_partner(current_user)
-    return (
-        await Order.find(Order.delivery_partner_id == partner.id)
+    pay = await get_delivery_pay()
+    orders = (
+        await Order.find(
+            Order.delivery_partner_id == partner.id,
+            Order.group_id == None,  # noqa: E711
+        )
         .sort("-created_at")
         .limit(100)
         .to_list()
     )
+    result = []
+    store_names: dict = {}
+    for order in orders:
+        data = order.model_dump(mode="json")
+        if order.store not in store_names:
+            store = await Store.get(order.store)
+            store_names[order.store] = store.name if store is not None else "Store"
+        data["store_name"] = store_names[order.store]
+        data["rider_pay"] = rider_pay_breakdown(
+            order.delivery_fee,
+            pay,
+            commission=order.sopzy_commission,
+            net=order.rider_payout,
+        )
+        result.append(data)
+    return result
+
+
+@router.get("/delivery/trips")
+async def my_trips(
+    current_user: User = Depends(require_roles("delivery_partner")),
+) -> list[dict]:
+    partner = await _get_my_partner(current_user)
+    pay = await get_delivery_pay()
+    trips = (
+        await DeliveryTrip.find(DeliveryTrip.delivery_partner_id == partner.id)
+        .sort("-created_at")
+        .limit(50)
+        .to_list()
+    )
+    result = []
+    for trip in trips:
+        data = trip.model_dump(mode="json")
+        data["rider_pay"] = rider_pay_breakdown(
+            trip.delivery_fee,
+            pay,
+            commission=trip.sopzy_commission,
+            net=trip.rider_payout,
+        )
+        result.append(data)
+    return result
+
+
+@router.post("/delivery/trips/{trip_id}/accept", response_model=dict)
+async def accept_trip(
+    trip_id: str,
+    current_user: User = Depends(require_roles("delivery_partner")),
+) -> dict:
+    from app.services.multi_store_service import accept_trip_request
+
+    trip = await accept_trip_request(trip_id, current_user)
+    return trip.model_dump(mode="json")
+
+
+@router.post("/delivery/trips/{trip_id}/reject", response_model=dict)
+async def reject_trip(
+    trip_id: str,
+    current_user: User = Depends(require_roles("delivery_partner")),
+) -> dict:
+    from app.services.multi_store_service import reject_trip_request
+
+    await reject_trip_request(trip_id, current_user)
+    return {"message": "Passed to next rider"}
+
+
+@router.post("/delivery/trips/{trip_id}/stops/{stop_id}/pickup", response_model=dict)
+async def pickup_trip(
+    trip_id: str,
+    stop_id: str,
+    current_user: User = Depends(require_roles("delivery_partner")),
+) -> dict:
+    from app.services.multi_store_service import pickup_trip_stop
+
+    trip = await pickup_trip_stop(trip_id, stop_id, current_user)
+    return trip.model_dump(mode="json")
+
+
+@router.post("/delivery/trips/{trip_id}/complete", response_model=dict)
+async def complete_trip_endpoint(
+    trip_id: str,
+    payload: CompleteDeliveryRequest,
+    current_user: User = Depends(require_roles("delivery_partner")),
+) -> dict:
+    from app.services.multi_store_service import complete_trip
+
+    trip = await complete_trip(trip_id, payload.otp, current_user)
+    return trip.model_dump(mode="json")
 
 
 @router.get("/delivery/partners", response_model=list[dict])
@@ -140,5 +232,26 @@ async def update_delivery_pay_settings(
     data: DeliveryPaySettings,
     _current_user: User = Depends(get_current_super_admin),
 ) -> DeliveryPaySettings:
-    pay = await save_delivery_pay(data.base_pay, data.per_km_rate, data.free_km, data.commission_percent, data.cust_base, data.cust_per_km, data.cust_free_km)
+    pay = await save_delivery_pay(
+        data.base_pay,
+        data.per_km_rate,
+        data.free_km,
+        data.commission_percent,
+        data.cust_base,
+        data.cust_per_km,
+        data.cust_free_km,
+        data.delivery_gst_percent,
+        data.multi_store_enabled,
+        data.max_stores_per_order,
+        data.multi_store_radius_km,
+        data.multi_store_max_gap_km,
+        data.route_optimize_by,
+        data.store_commission_percent,
+        data.commission_gst_percent,
+        data.pg_fee_percent,
+        data.gateway_gst_percent,
+        data.transfer_fee,
+        data.transfer_fee_gst_percent,
+        data.rider_tds_percent,
+    )
     return DeliveryPaySettings(**pay)

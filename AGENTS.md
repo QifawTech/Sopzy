@@ -79,6 +79,30 @@ with scripts. Read this whole file before doing anything.
    `WORKDIR /code` + `CMD uvicorn app.main:app`. `WORKDIR /app` + `main:app`
    breaks `from app.api...` imports.
 
+## Settlements (locked rules)
+
+- Customer pays items + GST + delivery + GST on the delivery fee **plus** the
+  online payment gateway fee and GST on that fee. Says "settlements change: ..."
+  to revise.
+- Delivery GST: super admin sets `delivery_gst_percent` (default 18%). It applies
+  only when the customer pays a delivery fee; free delivery and delivery coupons
+  have zero delivery GST. `delivery_fee` stays the full rider gross, so rider
+  payout is unchanged. Store settlements are unchanged. Delivery GST is included
+  in `order_total`, so dashboard gross sales include it.
+- Gateway fee is grossed up so the gateway settles exactly the order amount.
+  Super admin sets `pg_fee_percent` (default 0%) and `gateway_gst_percent`
+  (default 18%). Fee applies only to the online amount after coupon/wallet.
+- Store: items + GST − 10% commission − 18% GST on commission − transfer fee
+  (+GST) − refunds. No PG deduction from new store settlements.
+- Rider: delivery fee − 10% commission − TDS (0 now). No PG/transfer deductions;
+  Sopzy absorbs the rider transfer fee.
+- One `Settlement` per store child + one per rider/group. Rates snapshotted at
+  payment. Pending rows refresh refunds, repricing and rider assignment on read.
+  Legacy PG columns stay for history only and are not shown/applied.
+- Files: `app/services/settlement_service.py`, `app/api/v1/settlements.py`,
+  `Settlement` in `app/models/database.py`; UI `/admin/settlements` and
+  `/store-admin/settlements`.
+
 ## Mac notes
 
 - Install: `xcode-select --install`, brew, `brew install python@3.12 uv node awscli

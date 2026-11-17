@@ -51,6 +51,36 @@ class DeliveryRejectRequested extends DeliveryEvent {
   List<Object?> get props => [orderId];
 }
 
+class TripAcceptRequested extends DeliveryEvent {
+  final String tripId;
+  const TripAcceptRequested(this.tripId);
+  @override
+  List<Object?> get props => [tripId];
+}
+
+class TripRejectRequested extends DeliveryEvent {
+  final String tripId;
+  const TripRejectRequested(this.tripId);
+  @override
+  List<Object?> get props => [tripId];
+}
+
+class TripStopPickupRequested extends DeliveryEvent {
+  final String tripId;
+  final String stopId;
+  const TripStopPickupRequested(this.tripId, this.stopId);
+  @override
+  List<Object?> get props => [tripId, stopId];
+}
+
+class TripCompleted extends DeliveryEvent {
+  final String tripId;
+  final String otp;
+  const TripCompleted(this.tripId, this.otp);
+  @override
+  List<Object?> get props => [tripId, otp];
+}
+
 class AvailabilitySynced extends DeliveryEvent {
   final bool available;
   const AvailabilitySynced(this.available);
@@ -72,16 +102,24 @@ abstract class DeliveryState extends Equatable {
 }
 
 class DeliveryInitial extends DeliveryState {}
+
 class DeliveryLoading extends DeliveryState {}
 
 class DeliveryLoaded extends DeliveryState {
   final List<DeliveryOrderModel> orders;
+  final List<DeliveryTripModel> trips;
   final bool isAvailable;
   final bool busy;
   final String? notice;
-  const DeliveryLoaded({required this.orders, required this.isAvailable, this.busy = false, this.notice});
+  const DeliveryLoaded({
+    required this.orders,
+    required this.isAvailable,
+    this.trips = const [],
+    this.busy = false,
+    this.notice,
+  });
   @override
-  List<Object?> get props => [orders, isAvailable, busy, notice];
+  List<Object?> get props => [orders, trips, isAvailable, busy, notice];
 }
 
 class DeliveryError extends DeliveryState {
@@ -101,6 +139,7 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
   double? _lastLat;
   double? _lastLng;
   bool _intentOnline = false;
+  bool _sharing = false;
 
   DeliveryBloc({required this.dataSource}) : super(DeliveryInitial()) {
     on<DeliveriesLoadRequested>(_onLoad);
@@ -108,6 +147,10 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
     on<DeliveryCompleted>(_onComplete);
     on<DeliveryAcceptRequested>(_onAccept);
     on<DeliveryRejectRequested>(_onReject);
+    on<TripAcceptRequested>(_onTripAccept);
+    on<TripRejectRequested>(_onTripReject);
+    on<TripStopPickupRequested>(_onTripPickup);
+    on<TripCompleted>(_onTripComplete);
     on<AvailabilitySynced>(_onSynced);
     on<LocationServiceChanged>(_onServiceChanged);
     _watchServiceStatus();
@@ -146,18 +189,33 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
   }
 
   Future<void> _onServiceChanged(
-      LocationServiceChanged event, Emitter<DeliveryState> emit) async {
+    LocationServiceChanged event,
+    Emitter<DeliveryState> emit,
+  ) async {
     final current = state;
-    final orders = current is DeliveryLoaded ? current.orders : <DeliveryOrderModel>[];
+    final orders = current is DeliveryLoaded
+        ? current.orders
+        : <DeliveryOrderModel>[];
     if (!event.enabled) {
       if (!_intentOnline) return;
       await _stopLiveSharing();
       try {
         if (_lastLat != null && _lastLng != null) {
-          await dataSource.shareLocation(lat: _lastLat!, lng: _lastLng!, isAvailable: false);
+          await dataSource.shareLocation(
+            lat: _lastLat!,
+            lng: _lastLng!,
+            isAvailable: false,
+          );
         }
       } catch (_) {}
-      emit(DeliveryLoaded(orders: orders, isAvailable: true, notice: 'Location off, offers paused'));
+      emit(
+        DeliveryLoaded(
+          orders: orders,
+          trips: current is DeliveryLoaded ? current.trips : const [],
+          isAvailable: true,
+          notice: 'Location off, offers paused',
+        ),
+      );
     } else {
       if (!_intentOnline || isClosed) return;
       add(const AvailabilityToggled(true));
@@ -174,17 +232,38 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
       add(const AvailabilityToggled(true));
       return;
     }
-    emit(DeliveryLoaded(orders: current.orders, isAvailable: event.available));
+    // Never show Online from the server flag alone. Only live sharing counts.
+    if (event.available && !_sharing) return;
+    emit(
+      DeliveryLoaded(
+        orders: current.orders,
+        trips: current.trips,
+        isAvailable: event.available,
+      ),
+    );
   }
 
-  Future<void> _onLoad(DeliveriesLoadRequested event, Emitter<DeliveryState> emit) async {
+  Future<void> _onLoad(
+    DeliveriesLoadRequested event,
+    Emitter<DeliveryState> emit,
+  ) async {
     final previous = state is DeliveryLoaded ? state as DeliveryLoaded : null;
     // First open shows loader. Background polls (every 10s) keep the old
     // list on screen and swap quietly, like Swiggy. No blink.
     if (previous == null) emit(DeliveryLoading());
     try {
       final orders = await dataSource.myDeliveries();
-      emit(DeliveryLoaded(orders: orders, isAvailable: previous?.isAvailable ?? false));
+      var trips = previous?.trips ?? <DeliveryTripModel>[];
+      try {
+        trips = await dataSource.myTrips();
+      } catch (_) {}
+      emit(
+        DeliveryLoaded(
+          orders: orders,
+          trips: trips,
+          isAvailable: previous?.isAvailable ?? false,
+        ),
+      );
     } catch (e) {
       if (previous == null) emit(DeliveryError(e.toString()));
     }
@@ -195,6 +274,7 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
   }
 
   Future<void> _stopLiveSharing() async {
+    _sharing = false;
     await _posSub?.cancel();
     _posSub = null;
     _beatTimer?.cancel();
@@ -215,42 +295,70 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
 
   void _startLiveSharing() {
     // Beat on every 10m move, fastest 5s. Like Swiggy. Still = silent.
+    _sharing = true;
     _posSub?.cancel();
-    _posSub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 10,
-      ),
-    ).listen((pos) async {
-      final now = DateTime.now();
-      if (_lastPost != null && now.difference(_lastPost!) < const Duration(seconds: 5)) return;
-      await _postBeat(pos.latitude, pos.longitude);
-    });
+    _posSub =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10,
+          ),
+        ).listen((pos) async {
+          final now = DateTime.now();
+          if (_lastPost != null &&
+              now.difference(_lastPost!) < const Duration(seconds: 5))
+            return;
+          await _postBeat(pos.latitude, pos.longitude);
+        });
     // Heartbeat every 60s while still, so server + customer see LIVE presence.
     _beatTimer?.cancel();
     _beatTimer = Timer.periodic(const Duration(seconds: 60), (_) async {
       if (_lastLat == null || _lastLng == null) return;
       final last = _lastPost;
-      if (last != null && DateTime.now().difference(last) < const Duration(seconds: 60)) return;
+      if (last != null &&
+          DateTime.now().difference(last) < const Duration(seconds: 60))
+        return;
       await _postBeat(_lastLat!, _lastLng!);
     });
   }
 
-  Future<void> _onToggle(AvailabilityToggled event, Emitter<DeliveryState> emit) async {
+  Future<void> _onToggle(
+    AvailabilityToggled event,
+    Emitter<DeliveryState> emit,
+  ) async {
     final current = state;
-    final orders = current is DeliveryLoaded ? current.orders : <DeliveryOrderModel>[];
+    final orders = current is DeliveryLoaded
+        ? current.orders
+        : <DeliveryOrderModel>[];
     if (!event.available) {
       await _saveIntent(false);
       await _stopLiveSharing();
       try {
         if (_lastLat != null && _lastLng != null) {
-          await dataSource.shareLocation(lat: _lastLat!, lng: _lastLng!, isAvailable: false);
+          await dataSource.shareLocation(
+            lat: _lastLat!,
+            lng: _lastLng!,
+            isAvailable: false,
+          );
         }
       } catch (_) {}
-      emit(DeliveryLoaded(orders: orders, isAvailable: false));
+      emit(
+        DeliveryLoaded(
+          orders: orders,
+          trips: current is DeliveryLoaded ? current.trips : const [],
+          isAvailable: false,
+        ),
+      );
       return;
     }
-    emit(DeliveryLoaded(orders: orders, isAvailable: false, busy: true));
+    emit(
+      DeliveryLoaded(
+        orders: orders,
+        trips: current is DeliveryLoaded ? current.trips : const [],
+        isAvailable: false,
+        busy: true,
+      ),
+    );
     try {
       final serviceOn = await Geolocator.isLocationServiceEnabled();
       if (!serviceOn) throw Exception('Turn on location services first');
@@ -258,19 +366,29 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
         throw Exception('Location permission is required to go available');
       }
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium),
-      ).timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => throw TimeoutException('GPS fix timed out. Go outside or turn on High accuracy location.'),
-      );
+      final pos =
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+            ),
+          ).timeout(
+            const Duration(seconds: 20),
+            onTimeout: () => throw TimeoutException(
+              'GPS fix timed out. Go outside or turn on High accuracy location.',
+            ),
+          );
       _lastLat = pos.latitude;
       _lastLng = pos.longitude;
       _lastPost = DateTime.now();
-      await dataSource.shareLocation(lat: pos.latitude, lng: pos.longitude, isAvailable: true);
+      await dataSource.shareLocation(
+        lat: pos.latitude,
+        lng: pos.longitude,
+        isAvailable: true,
+      );
       // Bell notice + stay alive with screen off. Best effort on web.
       try {
         final notif = await FlutterForegroundTask.checkNotificationPermission();
@@ -286,47 +404,278 @@ class DeliveryBloc extends Bloc<DeliveryEvent, DeliveryState> {
       } catch (_) {}
       _startLiveSharing();
       await _saveIntent(true);
-      emit(DeliveryLoaded(orders: orders, isAvailable: true));
+      emit(
+        DeliveryLoaded(
+          orders: orders,
+          trips: current is DeliveryLoaded ? current.trips : const [],
+          isAvailable: true,
+        ),
+      );
     } catch (e) {
-      emit(DeliveryLoaded(orders: orders, isAvailable: false, notice: e.toString()));
+      emit(
+        DeliveryLoaded(
+          orders: orders,
+          trips: current is DeliveryLoaded ? current.trips : const [],
+          isAvailable: false,
+          notice: e.toString(),
+        ),
+      );
     }
   }
 
-  Future<void> _onComplete(DeliveryCompleted event, Emitter<DeliveryState> emit) async {
+  Future<void> _onComplete(
+    DeliveryCompleted event,
+    Emitter<DeliveryState> emit,
+  ) async {
     final current = state;
     if (current is! DeliveryLoaded) return;
-    emit(DeliveryLoaded(orders: current.orders, isAvailable: current.isAvailable, busy: true));
+    emit(
+      DeliveryLoaded(
+        orders: current.orders,
+        trips: current.trips,
+        isAvailable: current.isAvailable,
+        busy: true,
+      ),
+    );
     try {
       await dataSource.completeOrder(orderId: event.orderId, otp: event.otp);
       final orders = await dataSource.myDeliveries();
-      emit(DeliveryLoaded(orders: orders, isAvailable: current.isAvailable, notice: 'Delivered'));
+      emit(
+        DeliveryLoaded(
+          orders: orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: 'Delivered',
+        ),
+      );
     } catch (e) {
-      emit(DeliveryLoaded(orders: current.orders, isAvailable: current.isAvailable, notice: e.toString()));
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: e.toString(),
+        ),
+      );
     }
   }
 
-  Future<void> _onAccept(DeliveryAcceptRequested event, Emitter<DeliveryState> emit) async {
+  Future<void> _onAccept(
+    DeliveryAcceptRequested event,
+    Emitter<DeliveryState> emit,
+  ) async {
     final current = state;
     if (current is! DeliveryLoaded) return;
-    emit(DeliveryLoaded(orders: current.orders, isAvailable: current.isAvailable, busy: true));
+    emit(
+      DeliveryLoaded(
+        orders: current.orders,
+        trips: current.trips,
+        isAvailable: current.isAvailable,
+        busy: true,
+      ),
+    );
     try {
       await dataSource.acceptOrder(event.orderId);
       final orders = await dataSource.myDeliveries();
-      emit(DeliveryLoaded(orders: orders, isAvailable: current.isAvailable, notice: 'Accepted'));
+      emit(
+        DeliveryLoaded(
+          orders: orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: 'Accepted',
+        ),
+      );
     } catch (e) {
-      emit(DeliveryLoaded(orders: current.orders, isAvailable: current.isAvailable, notice: e.toString()));
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: e.toString(),
+        ),
+      );
     }
   }
 
-  Future<void> _onReject(DeliveryRejectRequested event, Emitter<DeliveryState> emit) async {
+  Future<void> _onReject(
+    DeliveryRejectRequested event,
+    Emitter<DeliveryState> emit,
+  ) async {
     final current = state;
     if (current is! DeliveryLoaded) return;
     try {
       await dataSource.rejectOrder(event.orderId);
       final orders = await dataSource.myDeliveries();
-      emit(DeliveryLoaded(orders: orders, isAvailable: current.isAvailable, notice: 'Passed to next rider'));
+      emit(
+        DeliveryLoaded(
+          orders: orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: 'Passed to next rider',
+        ),
+      );
     } catch (e) {
-      emit(DeliveryLoaded(orders: current.orders, isAvailable: current.isAvailable, notice: e.toString()));
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: e.toString(),
+        ),
+      );
+    }
+  }
+
+  Future<List<DeliveryTripModel>> _freshTrips(
+    List<DeliveryTripModel> fallback,
+  ) async {
+    try {
+      return await dataSource.myTrips();
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  Future<void> _onTripAccept(
+    TripAcceptRequested event,
+    Emitter<DeliveryState> emit,
+  ) async {
+    final current = state;
+    if (current is! DeliveryLoaded) return;
+    emit(
+      DeliveryLoaded(
+        orders: current.orders,
+        trips: current.trips,
+        isAvailable: current.isAvailable,
+        busy: true,
+      ),
+    );
+    try {
+      await dataSource.acceptTrip(event.tripId);
+      final trips = await _freshTrips(current.trips);
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: trips,
+          isAvailable: current.isAvailable,
+          notice: 'Trip accepted',
+        ),
+      );
+    } catch (e) {
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: e.toString(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onTripReject(
+    TripRejectRequested event,
+    Emitter<DeliveryState> emit,
+  ) async {
+    final current = state;
+    if (current is! DeliveryLoaded) return;
+    try {
+      await dataSource.rejectTrip(event.tripId);
+      final trips = await _freshTrips(current.trips);
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: trips,
+          isAvailable: current.isAvailable,
+          notice: 'Passed to next rider',
+        ),
+      );
+    } catch (e) {
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: e.toString(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onTripPickup(
+    TripStopPickupRequested event,
+    Emitter<DeliveryState> emit,
+  ) async {
+    final current = state;
+    if (current is! DeliveryLoaded) return;
+    emit(
+      DeliveryLoaded(
+        orders: current.orders,
+        trips: current.trips,
+        isAvailable: current.isAvailable,
+        busy: true,
+      ),
+    );
+    try {
+      await dataSource.pickupTripStop(
+        tripId: event.tripId,
+        stopId: event.stopId,
+      );
+      final trips = await _freshTrips(current.trips);
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: trips,
+          isAvailable: current.isAvailable,
+          notice: 'Stop picked up',
+        ),
+      );
+    } catch (e) {
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: e.toString(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onTripComplete(
+    TripCompleted event,
+    Emitter<DeliveryState> emit,
+  ) async {
+    final current = state;
+    if (current is! DeliveryLoaded) return;
+    emit(
+      DeliveryLoaded(
+        orders: current.orders,
+        trips: current.trips,
+        isAvailable: current.isAvailable,
+        busy: true,
+      ),
+    );
+    try {
+      await dataSource.completeTrip(tripId: event.tripId, otp: event.otp);
+      final trips = await _freshTrips(current.trips);
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: trips,
+          isAvailable: current.isAvailable,
+          notice: 'Delivered',
+        ),
+      );
+    } catch (e) {
+      emit(
+        DeliveryLoaded(
+          orders: current.orders,
+          trips: current.trips,
+          isAvailable: current.isAvailable,
+          notice: e.toString(),
+        ),
+      );
     }
   }
 

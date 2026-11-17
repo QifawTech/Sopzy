@@ -42,7 +42,12 @@ async def _resolve_target(kind: str, ref_id: str, store_id: str):
             from fastapi import HTTPException
 
             raise HTTPException(status_code=404, detail="Order not found")
-        return store, order, float(order.order_total or 0)
+        amount = (
+            float(order.payable_total or order.order_total or 0)
+            if kind == "app"
+            else float(order.order_total or 0)
+        )
+        return store, order, amount
     bill = None
     if PydanticObjectId.is_valid(ref_id):
         bill = await HallBill.get(ref_id)
@@ -221,9 +226,19 @@ async def _mark_paid(ref: str) -> str:
                 o = await _AppOrder.find_one(_AppOrder.order_id == oid)
                 if o is not None and o.payment_status != "paid":
                     o.payment_status = "paid"
+                    o.transaction_id = o.transaction_id or rec.ref
                     o.updated_at = now_ist()
                     await o.save()
                     await _broadcast_order_event(o, "payment_updated")
+                if o is not None and o.payment_status == "paid":
+                    try:
+                        from app.services.settlement_service import (
+                            ensure_order_settlements as _settle,
+                        )
+
+                        await _settle(o)
+                    except Exception:
+                        logger.exception("Settlement failed order=%s", o.order_id)
             return state
         if not isinstance(p.get("order"), dict):
             return state
@@ -244,6 +259,7 @@ async def _mark_paid(ref: str) -> str:
                 return state
             order.order_id = await _app_num(store, app=True)
         order.payment_status = "paid"
+        order.transaction_id = order.transaction_id or rec.ref
         order.upi_amount = round(float(order.order_total or 0), 2)
         order.created_at = order.created_at or now_ist()
         order.updated_at = now_ist()
@@ -304,6 +320,22 @@ async def _mark_paid(ref: str) -> str:
         await rec.save()
         await _broadcast_order_event(order, "new_order")
         await _broadcast_order_event(order, "payment_updated")
+        try:
+            from app.services.settlement_service import (
+                ensure_order_settlements as _settle,
+            )
+
+            fresh_order = await _AppOrder.find_one(
+                _AppOrder.order_id == order.order_id
+            )
+            if fresh_order is not None:
+                await _settle(fresh_order)
+        except Exception:
+            logger.exception("Settlement failed order=%s", order.order_id)
+    elif rec.kind == "app_group":
+        from app.services.multi_store_service import birth_group_payment
+
+        await birth_group_payment(rec)
     elif rec.kind == "shop":
         # Scanner UPI for cafe / restaurant. Order born once, never twin.
         from app.models.database import Order as _ShopOrder
@@ -393,6 +425,11 @@ async def _mark_paid(ref: str) -> str:
                 gst_percent=ch.gst_percent,
                 gst_amount=ch.gst_amount,
                 gst_inclusive=ch.gst_inclusive,
+                gst_exempt=ch.gst_exempt,
+                taxable_value=ch.taxable_value,
+                cgst_amount=ch.cgst_amount,
+                sgst_amount=ch.sgst_amount,
+                exempt_amount=ch.exempt_amount,
                 order_total=ch.order_total,
                 payment_method="upi",
                 status="confirmed",
@@ -451,12 +488,9 @@ async def _mark_paid(ref: str) -> str:
             hall = await Store.get(PydanticObjectId(p["hall"]))
             if hall is None:
                 return state
-            today = _now().date()
-            start = datetime.combine(today, datetime.min.time())
-            n = await HallBill.find(
-                HallBill.hall == hall.id,
-                HallBill.created_at >= start,  # type: ignore[operator]
-            ).count()
+            from app.api.v1.foodcourt import next_hall_token
+
+            token = await next_hall_token(hall.id)
             clean_lines = []
             for ln in p["lines"]:
                 try:
@@ -467,7 +501,7 @@ async def _mark_paid(ref: str) -> str:
                 return state
             bill = HallBill(
                 hall=hall.id,
-                token=f"T-{n + 1:03d}",
+                token=token,
                 lines=clean_lines,  # type: ignore[arg-type]
                 total=round(float(p.get("total") or 0), 2),
                 payment_method="upi",
@@ -538,8 +572,9 @@ async def customer_tsp_pay(
     settings = _gs()
     ref = f"TSP-APP-{order.order_id}".replace(" ", "-")[:60]
     redirect = f"{settings.frontend_app_url}/tsp-return?ref={ref}"
+    amount = round(float(order.payable_total or order.order_total or 0), 2)
     pay = await tsp_service.create_payment(
-        ref, round(float(order.order_total or 0) * 100),
+        ref, round(amount * 100),
         settings.phonepe_tsp_platform_mid, redirect,
     )
     now = now_ist()
@@ -547,7 +582,7 @@ async def customer_tsp_pay(
     if rec is None:
         await TspPayment(
             ref=ref, kind="app",
-            store=order.store, amount=round(float(order.order_total or 0), 2),
+            store=order.store, amount=amount,
             mid=settings.phonepe_tsp_platform_mid, state="PENDING",
             created_at=now, updated_at=now,
         ).insert()
@@ -560,6 +595,27 @@ async def customer_tsp_status(
     current_user: User = Depends(require_roles("customer")),
 ) -> dict:
     return {"ref": ref, "state": await _mark_paid(ref)}
+
+
+@router.get("/customer/tsp-group/{ref}")
+async def customer_tsp_group(
+    ref: str,
+    current_user: User = Depends(require_roles("customer")),
+) -> dict:
+    from fastapi import HTTPException
+
+    rec = await TspPayment.find_one(TspPayment.ref == ref)
+    if rec is None or rec.state != "COMPLETED":
+        raise HTTPException(status_code=404, detail="Not paid yet")
+    if str((rec.payload or {}).get("user") or "") != str(current_user.id):
+        raise HTTPException(status_code=403, detail="Not your payment")
+    p = rec.payload or {}
+    if not p.get("group_id"):
+        raise HTTPException(status_code=404, detail="Order group not found")
+    return {
+        "group_id": p["group_id"],
+        "order_ids": p.get("order_ids_born") or p.get("order_ids") or [],
+    }
 
 
 @router.get("/tsp/guest-status/{ref}")

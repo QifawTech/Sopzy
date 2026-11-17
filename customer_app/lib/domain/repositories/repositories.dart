@@ -18,6 +18,6 @@ abstract class AuthRepository {
   Future<CustomerProfile> getProfile();
   Future<CustomerProfile> updateProfile({String? name, String? phone, String? profileImage});
   Future<List<CustomerAddress>> getAddresses();
-  Future<CustomerAddress> addAddress({required String label, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng});
+  Future<CustomerAddress> addAddress({required String label, String? receiverName, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng});
   Future<void> deleteAddress(String id);
 }

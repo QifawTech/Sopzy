@@ -36,6 +36,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   url_launcher: ^6.3.1
   http: ^1.6.0
+  http_parser: ^4.1.0
   shared_preferences: ^2.5.5
   google_fonts: ^8.2.1
   flutter_bloc: ^9.1.1
@@ -44,6 +45,7 @@ dependencies:
   get_it: ^9.2.1
   dartz: ^0.10.1
   image_picker: ^1.2.3
+  package_info_plus: ^10.2.1
   audioplayers: ^6.4.0
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
@@ -57,7 +59,9 @@ dependencies:
   livekit_client: ^2.13.1
   permission_handler: 12.0.0
   # Plays the two short, silent avatar clips the voice agent uses as its face.
-  video_player: ^2.9.2
+  video_player: ^2.14.1
+  lottie: ^3.8.0
+  flutter_svg: ^2.3.2
 
 dev_dependencies:
   flutter_test:
@@ -83,12 +87,20 @@ flutter:
 
   assets:
     - assets/logo.png
+    - assets/sopzy.svg
+    - assets/sopzy.lottie
     - assets/img.png
+    - assets/home_screen_top_delivery_image_.png
+    - assets/my-location.png
+    - assets/rider-location.png
+    - assets/location_pin.png
     - assets/sounds/scratch.wav
     - assets/sounds/win.wav
     - assets/voice/listening.mp4
     - assets/voice/speaking.mp4
     - assets/voice/poster.webp
+    - assets/sounds/whoosh-soft.wav
+    - assets/sounds/added_to_cart.wav
 
   # To add assets to your application, add an assets section, like this:
   # assets:
@@ -120,3 +132,4 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+

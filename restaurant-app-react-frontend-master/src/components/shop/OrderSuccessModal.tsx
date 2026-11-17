@@ -22,9 +22,8 @@ const restaurantMethodLabel: Record<RestaurantSelection["method"], string> = {
 export function OrderSuccessModal({ isOpen, orderId, orderTotal, theatreService, restaurantSelection, charges, onClose }: OrderSuccessModalProps) {
   if (!isOpen) return null;
 
-  const gstAddsToTotal = !!charges && charges.gstAmount > 0 && !charges.gstInclusive;
-  const showBreakdown = !!charges && (gstAddsToTotal || charges.deliveryFee > 0);
-  const inclGstNote = !!charges && charges.gstAmount > 0 && charges.gstInclusive;
+  const gstShown = !!charges && charges.gstAmount > 0;
+  const showBreakdown = !!charges && (gstShown || charges.deliveryFee > 0 || charges.gstExempt);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -42,12 +41,26 @@ export function OrderSuccessModal({ isOpen, orderId, orderTotal, theatreService,
             <>
               <div className="flex justify-between text-sm">
                 <span className="text-subtle dark:text-gray-400">Subtotal</span>
-                <span className="font-medium text-heading dark:text-white">{formatCurrency(charges.subtotal)}</span>
+                <span className="font-medium text-heading dark:text-white">
+                  {formatCurrency(charges.gstInclusive ? charges.subtotal - charges.gstAmount : charges.subtotal)}
+                </span>
               </div>
-              {gstAddsToTotal && charges && (
+              {gstShown && (
+                <>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-subtle dark:text-gray-400">{charges.gstInclusive ? "Incl. CGST" : "CGST"} ({charges.gstPercent / 2}%)</span>
+                    <span className="font-medium text-heading dark:text-white">{formatCurrency(charges.cgstAmount)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-subtle dark:text-gray-400">{charges.gstInclusive ? "Incl. SGST" : "SGST"} ({charges.gstPercent / 2}%)</span>
+                    <span className="font-medium text-heading dark:text-white">{formatCurrency(charges.sgstAmount)}</span>
+                  </div>
+                </>
+              )}
+              {charges.gstExempt && (
                 <div className="flex justify-between text-sm">
-                  <span className="text-subtle dark:text-gray-400">GST ({charges.gstPercent}%)</span>
-                  <span className="font-medium text-heading dark:text-white">{formatCurrency(charges.gstAmount)}</span>
+                  <span className="text-subtle dark:text-gray-400">GST</span>
+                  <span className="font-medium text-heading dark:text-white">Exempt</span>
                 </div>
               )}
               {charges.deliveryFee > 0 && (
@@ -62,12 +75,6 @@ export function OrderSuccessModal({ isOpen, orderId, orderTotal, theatreService,
             <span className="text-subtle dark:text-gray-400">Order Total</span>
             <span className="font-semibold text-heading dark:text-white">{formatCurrency(orderTotal)}</span>
           </div>
-          {inclGstNote && charges && (
-            <div className="flex justify-between text-xs">
-              <span className="text-subtle dark:text-gray-400">Incl. GST ({charges.gstPercent}%)</span>
-              <span className="text-subtle dark:text-gray-400">{formatCurrency(charges.gstAmount)}</span>
-            </div>
-          )}
           {/* {transactionId && (
             <div className="flex justify-between text-sm">
               <span className="text-subtle dark:text-gray-400">Transaction ID</span>

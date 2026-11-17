@@ -11,6 +11,7 @@ class DeliveryAuthDataSource {
     String? vehicleType, String? vehicleName, String? profileImage,
     String? aadharNumber, String? aadharImage,
     String? drivingLicenseNumber, String? drivingLicenseImage,
+    String? referralCode,
   }) async {
     final data = await client.post('/delivery/register', body: {
       'name': name, 'email': email, 'phone': phone,
@@ -22,6 +23,8 @@ class DeliveryAuthDataSource {
       if (aadharImage != null) 'aadhar_image': aadharImage,
       if (drivingLicenseNumber != null) 'driving_license_number': drivingLicenseNumber,
       if (drivingLicenseImage != null) 'driving_license_image': drivingLicenseImage,
+      if (referralCode != null && referralCode.trim().isNotEmpty)
+        'referral_code': referralCode.trim(),
     });
     return DeliveryPartnerModel.fromJson(data as Map<String, dynamic>);
   }

@@ -1,10 +1,11 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/di/injection.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/image_upload.dart';
 import '../blocs/auth/auth_bloc.dart';
+import '../widgets/auth_widgets.dart';
 import 'home_screen.dart';
 
 class RegisterScreen extends StatelessWidget {
@@ -33,8 +34,7 @@ class _RegisterViewState extends State<_RegisterView> {
   final _phoneCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  bool _obscurePassword = true;
-  String? _profileImageBase64;
+  String? _profileImageUrl;
   final _picker = ImagePicker();
 
   Future<void> _pickProfileImage() async {
@@ -44,10 +44,11 @@ class _RegisterViewState extends State<_RegisterView> {
       maxHeight: 400,
       imageQuality: 70,
     );
-    if (image != null) {
-      final bytes = await image.readAsBytes();
-      final base64 = base64Encode(bytes);
-      setState(() => _profileImageBase64 = 'data:image/jpeg;base64,$base64');
+    if (image == null) return;
+    final bytes = await image.readAsBytes();
+    final url = await ImageUploader.uploadImage(bytes, image.name);
+    if (url != null && mounted) {
+      setState(() => _profileImageUrl = url);
     }
   }
 
@@ -59,7 +60,7 @@ class _RegisterViewState extends State<_RegisterView> {
       phone: _phoneCtrl.text.trim(),
       username: _usernameCtrl.text.trim(),
       password: _passwordCtrl.text,
-      profileImage: _profileImageBase64,
+      profileImage: _profileImageUrl,
     ));
   }
 
@@ -79,111 +80,114 @@ class _RegisterViewState extends State<_RegisterView> {
       listener: (context, state) {
         if (state is AuthAuthenticated) {
           Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const HomeScreen()),
+            MaterialPageRoute(
+              builder: (_) =>
+                  HomeScreen(initialProfileImage: _profileImageUrl ?? ''),
+            ),
             (route) => false,
-          );
-        } else if (state is AuthError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message), backgroundColor: AppColors.danger),
           );
         }
       },
       builder: (context, state) {
         final isLoading = state is AuthLoading;
-        return Scaffold(
-          appBar: AppBar(title: const Text('Create Account')),
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text('Join Sopzy', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.navy)),
-                    const SizedBox(height: 4),
-                    const Text('Order food from your favorite stores', style: TextStyle(color: AppColors.subtle, fontSize: 14)),
-                    const SizedBox(height: 24),
-                    Center(
-                      child: GestureDetector(
-                        onTap: _pickProfileImage,
-                        child: Stack(
-                          children: [
-                            CircleAvatar(
-                              radius: 50,
-                              backgroundColor: AppColors.mutedBg,
-                              backgroundImage: _profileImageBase64 != null ? MemoryImage(base64Decode(_profileImageBase64!.split(',').last)) : null,
-                              child: _profileImageBase64 == null
-                                  ? const Icon(Icons.person_outline, size: 40, color: AppColors.subtle)
-                                  : null,
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              right: 0,
-                              child: Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: const BoxDecoration(color: AppColors.coral, shape: BoxShape.circle),
-                                child: const Icon(Icons.camera_alt, size: 16, color: Colors.white),
-                              ),
-                            ),
-                          ],
+        final error = state is AuthError ? state.message : null;
+        return AuthShell(
+          role: 'CUSTOMER',
+          headline: 'Join Sopzy.\nEat happy.',
+          tagline: 'Create your account and order from stores around you.',
+          title: 'Create account',
+          subtitle: 'A few details and you are ready to order.',
+          onBack: () => Navigator.of(context).maybePop(),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: GestureDetector(
+                    onTap: _pickProfileImage,
+                    child: Stack(
+                      children: [
+                        CircleAvatar(
+                          radius: 46,
+                          backgroundColor: AppColors.mutedBg,
+                          backgroundImage: _profileImageUrl != null
+                              ? NetworkImage(_profileImageUrl!)
+                              : null,
+                          child: _profileImageUrl == null
+                              ? const Icon(Icons.person_outline, size: 38, color: AppColors.subtle)
+                              : null,
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Center(
-                      child: Text('Tap to add photo', style: TextStyle(color: AppColors.subtle, fontSize: 12)),
-                    ),
-                    const SizedBox(height: 20),
-                    TextFormField(
-                      controller: _nameCtrl,
-                      decoration: const InputDecoration(labelText: 'Full Name', prefixIcon: Icon(Icons.person_outline)),
-                      validator: (v) => v == null || v.trim().length < 2 ? 'Enter your name' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email_outlined)),
-                      validator: (v) => (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(labelText: 'Phone Number', prefixIcon: Icon(Icons.phone_outlined)),
-                      validator: (v) => (v == null || v.trim().length < 10) ? 'Enter a valid phone' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _usernameCtrl,
-                      decoration: const InputDecoration(labelText: 'Username', prefixIcon: Icon(Icons.alternate_email)),
-                      validator: (v) => (v == null || v.trim().length < 3) ? 'At least 3 characters' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _passwordCtrl,
-                      obscureText: _obscurePassword,
-                      decoration: InputDecoration(
-                        labelText: 'Password',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                        Positioned(
+                          bottom: 0,
+                          right: 0,
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: const BoxDecoration(color: AppColors.coral, shape: BoxShape.circle),
+                            child: const Icon(Icons.camera_alt, size: 15, color: Colors.white),
+                          ),
                         ),
-                      ),
-                      validator: (v) => (v == null || v.length < 6) ? 'At least 6 characters' : null,
+                      ],
                     ),
-                    const SizedBox(height: 24),
-                    ElevatedButton(
-                      onPressed: isLoading ? null : _submit,
-                      child: isLoading
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('Create Account'),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(height: 8),
+                const Center(
+                  child: Text('Tap to add photo', style: TextStyle(color: AppColors.subtle, fontSize: 12)),
+                ),
+                const SizedBox(height: 20),
+                AuthField(
+                  controller: _nameCtrl,
+                  label: 'Full Name',
+                  hint: 'Your full name',
+                  icon: Icons.person_outline,
+                  capitalization: TextCapitalization.words,
+                  validator: (v) => v == null || v.trim().length < 2 ? 'Enter your name' : null,
+                ),
+                AuthField(
+                  controller: _emailCtrl,
+                  label: 'Email',
+                  hint: 'you@example.com',
+                  icon: Icons.email_outlined,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: (v) => (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
+                ),
+                AuthField(
+                  controller: _phoneCtrl,
+                  label: 'Phone Number',
+                  hint: '10-digit mobile number',
+                  icon: Icons.phone_outlined,
+                  keyboardType: TextInputType.phone,
+                  validator: (v) => (v == null || v.trim().length < 10) ? 'Enter a valid phone' : null,
+                ),
+                AuthField(
+                  controller: _usernameCtrl,
+                  label: 'Username',
+                  hint: 'Choose a username',
+                  icon: Icons.alternate_email,
+                  validator: (v) => (v == null || v.trim().length < 3) ? 'At least 3 characters' : null,
+                ),
+                AuthField(
+                  controller: _passwordCtrl,
+                  label: 'Password',
+                  hint: 'At least 6 characters',
+                  icon: Icons.lock_outline,
+                  password: true,
+                  validator: (v) => (v == null || v.length < 6) ? 'At least 6 characters' : null,
+                ),
+                if (error != null) AuthErrorBanner(error),
+                AuthButton(
+                  label: 'Create Account',
+                  loading: isLoading,
+                  onPressed: _submit,
+                ),
+                const SizedBox(height: 10),
+                AuthSwitch(
+                  prompt: 'Already have an account?',
+                  action: 'Sign in',
+                  onTap: () => Navigator.of(context).maybePop(),
+                ),
+              ],
             ),
           ),
         );

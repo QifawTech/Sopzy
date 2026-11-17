@@ -45,6 +45,8 @@ import type {
   UpdateStaffPayload,
   Banner,
   CreateBannerPayload,
+  Ad,
+  CreateAdPayload,
 } from "@/types";
 
 declare module "axios" {
@@ -290,6 +292,8 @@ export const orderApi = {
     api.post(`/orders/${orderId}/handover`).then((r) => r.data),
   refundOrder: (orderId: string, data: { lines: { item_id: string; variant?: string | null; quantity: number }[]; reason: string }): Promise<Order> =>
     api.post<Order>(`/orders/${orderId}/refund`, data).then((r) => r.data),
+  rejectOrder: (orderId: string): Promise<Order> =>
+    api.post<Order>(`/orders/${orderId}/reject`).then((r) => r.data),
   validateCoupon: (code: string): Promise<{ code: string; kind: string; value: number; customer_name?: string | null; expires_at?: string | null }> =>
     api.post(`/pos/coupons/validate`, { code }).then((r) => r.data),
   remove: (orderId: string): Promise<{ message: string }> =>
@@ -310,6 +314,10 @@ export const dashboardApi = {
     api.get<DashboardStats>(`/dashboard/store/${storeId}/date-range/${startDate}/${endDate}`).then((r) => r.data),
   getAnalytics: (storeId: string, startDate: string, endDate: string): Promise<DashboardAnalytics> =>
     api.get<DashboardAnalytics>(`/dashboard/store/${storeId}/analytics`, { params: { start_date: startDate, end_date: endDate } }).then((r) => r.data),
+  getGstr1: (storeId: string, startDate: string, endDate: string) =>
+    api.get(`/dashboard/store/${storeId}/gst/gstr1`, { params: { start_date: startDate, end_date: endDate } }).then((r) => r.data),
+  getGstr3b: (storeId: string, startDate: string, endDate: string) =>
+    api.get(`/dashboard/store/${storeId}/gst/gstr3b`, { params: { start_date: startDate, end_date: endDate } }).then((r) => r.data),
   getSuperAdminOverview: (): Promise<{
     orders_count: number;
     total_sales: number;
@@ -396,6 +404,21 @@ export const bannerApi = {
   remove: (bannerId: string): Promise<void> =>
     api.delete(`/banners/${bannerId}`).then(() => undefined),
 };
+
+export const adApi = {
+  adminList: (): Promise<Ad[]> =>
+    api.get<Ad[]>("/ads/admin").then((r) => r.data),
+  active: (slot?: string): Promise<Ad[]> =>
+    api.get<Ad[]>("/ads/active", { params: slot ? { slot } : undefined }).then((r) => r.data),
+  create: (data: CreateAdPayload): Promise<{ id: string; message: string }> =>
+    api.post<{ id: string; message: string }>("/ads", data).then((r) => r.data),
+  update: (adId: string, data: Partial<CreateAdPayload> & { active?: boolean }): Promise<{ message: string }> =>
+    api.patch<{ message: string }>(`/ads/${adId}`, data).then((r) => r.data),
+  remove: (adId: string): Promise<void> =>
+    api.delete(`/ads/${adId}`).then(() => undefined),
+  uploadUrl: (filename: string, contentType: string): Promise<{ upload_url: string; public_url: string; key: string; max_bytes: number }> =>
+    api.post("/ads/upload-url", { filename, content_type: contentType }).then((r) => r.data),
+};
 export interface GlobalCategory {
   id: string;
   name: string;
@@ -435,6 +458,16 @@ export const foodcourtApi = {
     api.get<FoodCourtPayouts>(`/food-courts/${hallId}/payouts`, { params: { days: days ?? 7 } }).then((r) => r.data),
   myCourt: (): Promise<{ hall: FoodCourtCounter | null; approval: string; revenue_percent: number }> =>
     api.get(`/food-courts/mine`).then((r) => r.data),
+  counterAppOrders: (): Promise<FoodCourtAppOrder[]> =>
+    api.get<FoodCourtAppOrder[]>(`/food-courts/counter/app-orders`).then((r) => r.data),
+  counterAppOrderAccept: (orderId: string, minutes: number): Promise<{ message: string }> =>
+    api.post(`/food-courts/counter/app-orders/${encodeURIComponent(orderId)}/accept`, { minutes }).then((r) => r.data),
+  counterAppOrderReject: (orderId: string): Promise<{ message: string; full_refund: boolean }> =>
+    api.post(`/food-courts/counter/app-orders/${encodeURIComponent(orderId)}/reject`, {}).then((r) => r.data),
+  counterAppOrderReady: (orderId: string): Promise<{ message: string }> =>
+    api.post(`/food-courts/counter/app-orders/${encodeURIComponent(orderId)}/ready`, {}).then((r) => r.data),
+  hallAppOrders: (hallId: string): Promise<FoodCourtAppOrder[]> =>
+    api.get<FoodCourtAppOrder[]>(`/food-courts/${hallId}/app-orders`).then((r) => r.data),
 };
 
 export interface ShopGuestItem {
@@ -499,8 +532,45 @@ export interface FoodCourtBill {
   lines: FoodCourtBillLine[];
   split: { store: string; store_name: string; subtotal: number; percent: number; hall_cut: number; counter_gets: number }[];
 }
+export interface FoodCourtAppOrderItem {
+  item_id: string;
+  item_name: string;
+  item_price: number;
+  quantity: number;
+  row_total: number;
+  variant?: string | null;
+  addons?: { name: string; price: number }[];
+  status: string;
+  counter?: string | null;
+  counter_name?: string | null;
+  counter_status?: "pending" | "accepted" | "ready" | "rejected";
+  prep_minutes?: number | null;
+}
+export interface FoodCourtAppOrder {
+  id: string;
+  order_id: string;
+  status: string;
+  payment_status: string;
+  delivery_status?: string;
+  delivery_accepted?: boolean;
+  delivery_partner_id?: string | null;
+  created_at: string | null;
+  customer_phone?: string | null;
+  address?: string | null;
+  my_total?: number;
+  order_total: number;
+  delivery_fee?: number;
+  prep_minutes?: number | null;
+  accepted?: boolean;
+  ready?: boolean;
+  all_accepted?: boolean;
+  all_ready?: boolean;
+  counters?: { id: string | null; name: string; total: number; accepted?: boolean; ready: boolean }[];
+  items: FoodCourtAppOrderItem[];
+}
 export interface FoodCourtPayouts {
   bills: number;
+  app_orders?: number;
   total: number;
   hall_cut: number;
   counters_pay: number;
@@ -565,9 +635,47 @@ export const adminCustomerApi = {
     api.get<AdminCustomerDetail>(`/admin/customers/${customerId}`).then((r) => r.data),
 };
 
+export interface AdminOrderGroupStop {
+  store: string;
+  store_name: string;
+  order_ids: string[];
+  sequence: number;
+  status: string;
+}
+
+export interface AdminOrderGroup {
+  group: {
+    group_id: string;
+    store_names: string[];
+    status: string;
+    payment_status: string;
+    order_total: number;
+    subtotal: number;
+    delivery_fee: number;
+    wallet_amount: number;
+    refunded_amount?: number;
+    refund_reason?: string | null;
+    created_at?: string | null;
+  };
+  orders: Order[];
+  trip: {
+    trip_id: string;
+    status: string;
+    stops: AdminOrderGroupStop[];
+    route_distance_km?: number | null;
+    route_duration_min?: number | null;
+    route_provider?: string;
+    rider_payout?: number | null;
+    sopzy_commission?: number | null;
+    rider?: { name: string; phone: string } | null;
+  } | null;
+}
+
 export const adminOrderApi = {
   getById: (orderId: string): Promise<Order> =>
     api.get<Order>(`/admin/orders/${orderId}`).then((r) => r.data),
+  getGroup: (groupId: string): Promise<AdminOrderGroup> =>
+    api.get<AdminOrderGroup>(`/admin/order-groups/${groupId}`).then((r) => r.data),
 };
 
 export interface DeliveryPaySettings {
@@ -575,6 +683,22 @@ export interface DeliveryPaySettings {
   per_km_rate: number;
   free_km: number;
   commission_percent: number;
+  cust_base: number;
+  cust_per_km: number;
+  cust_free_km: number;
+  delivery_gst_percent: number;
+  multi_store_enabled: boolean;
+  max_stores_per_order: number;
+  multi_store_radius_km: number;
+  multi_store_max_gap_km: number;
+  route_optimize_by: "eta" | "distance";
+  store_commission_percent: number;
+  commission_gst_percent: number;
+  pg_fee_percent: number;
+  gateway_gst_percent: number;
+  transfer_fee: number;
+  transfer_fee_gst_percent: number;
+  rider_tds_percent: number;
 }
 
 export const deliveryPayApi = {
@@ -582,6 +706,127 @@ export const deliveryPayApi = {
     api.get<DeliveryPaySettings>("/admin/settings/delivery-pay").then((r) => r.data),
   update: (data: DeliveryPaySettings): Promise<DeliveryPaySettings> =>
     api.patch<DeliveryPaySettings>("/admin/settings/delivery-pay", data).then((r) => r.data),
+};
+
+export interface ReferralSettings {
+  bonus_amount: number;
+  required_deliveries: number;
+}
+
+export interface ReferralRecord {
+  id: string;
+  referrer_name: string;
+  referrer_user_id: string;
+  referred_name: string;
+  referred_user_id: string;
+  code: string;
+  amount: number;
+  required_deliveries: number;
+  completed_deliveries: number;
+  status: "pending" | "qualified" | "paid" | "cancelled";
+  transfer_ref: string | null;
+  notes: string | null;
+  created_at: string | null;
+  qualified_at: string | null;
+  paid_at: string | null;
+}
+
+export interface ReferralsResponse {
+  settings: ReferralSettings;
+  summary: {
+    invited: number;
+    qualified: number;
+    paid_count: number;
+    pending_amount: number;
+    paid_amount: number;
+  };
+  items: ReferralRecord[];
+}
+
+export const referralsApi = {
+  get: (): Promise<ReferralsResponse> =>
+    api.get<ReferralsResponse>("/admin/referrals").then((r) => r.data),
+  saveSettings: (data: ReferralSettings): Promise<ReferralSettings> =>
+    api.patch<ReferralSettings>("/admin/referrals/settings", data).then((r) => r.data),
+  markPaid: (
+    id: string,
+    data: { transfer_ref?: string; notes?: string },
+  ): Promise<ReferralRecord> =>
+    api.patch<ReferralRecord>(`/admin/referrals/${id}/paid`, data).then((r) => r.data),
+};
+
+export interface SettlementRecord {
+  id: string;
+  key: string;
+  kind: "store" | "rider";
+  order_id: string | null;
+  group_id: string | null;
+  trip_id: string | null;
+  store: string | null;
+  store_name: string | null;
+  partner: string | null;
+  partner_name: string | null;
+  customer: string | null;
+  payment_method: string;
+  payment_ref: string | null;
+  order_total: number;
+  items_value: number;
+  gst_amount: number;
+  delivery_fee: number;
+  gross: number;
+  commission: number;
+  commission_gst: number;
+  pg_base: number;
+  pg_rate: number;
+  pg_fee: number;
+  pg_gst: number;
+  pg_source: "configured" | "provider" | "none";
+  transfer_fee: number;
+  transfer_gst: number;
+  tds: number;
+  refund_amount: number;
+  net_amount: number;
+  status: "pending" | "paid" | "cancelled";
+  paid_at: string | null;
+  transfer_ref: string | null;
+  notes: string | null;
+  rates: Record<string, number>;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface SettlementSummary {
+  records: number;
+  store_payable: number;
+  rider_payable: number;
+  sopzy_commission: number;
+  transfer_fees: number;
+  tds: number;
+  pending: number;
+  paid: number;
+}
+
+export interface SettlementsResponse {
+  items: SettlementRecord[];
+  summary: SettlementSummary;
+}
+
+export interface SettlementFilters {
+  kind?: "store" | "rider";
+  status?: "pending" | "paid" | "cancelled";
+  from_date?: string;
+  to_date?: string;
+  limit?: number;
+  skip?: number;
+}
+
+export const settlementsApi = {
+  admin: (params: SettlementFilters = {}): Promise<SettlementsResponse> =>
+    api.get<SettlementsResponse>("/admin/settlements", { params }).then((r) => r.data),
+  store: (params: SettlementFilters = {}): Promise<SettlementsResponse> =>
+    api.get<SettlementsResponse>("/store/settlements", { params }).then((r) => r.data),
+  markPaid: (id: string, data: { transfer_ref?: string; notes?: string }): Promise<SettlementRecord> =>
+    api.patch<SettlementRecord>(`/admin/settlements/${id}/paid`, data).then((r) => r.data),
 };
 
 export interface CafeOrderItem {

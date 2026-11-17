@@ -20,12 +20,17 @@ import {
   ChefHat,
   X,
   FileText,
+  FileSpreadsheet,
   MonitorPlay,
+  Megaphone,
+  Wallet,
+  Gift,
 } from "lucide-react";
 import { toast } from "sonner";
 import { storeApi } from "@/lib/api";
 import { getRole } from "@/lib/permissions";
 import { BrandLogo } from "@/components/shared/BrandLogo";
+import { AdSlot } from "@/components/ads/AdSlot";
 
 interface MenuItemDef {
   label: string;
@@ -42,6 +47,8 @@ interface MenuGroup {
 
 const storeAdminMenu: MenuGroup[] = [
   { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/store-admin/dashboard" },
+  { label: "GST Reports", icon: <FileSpreadsheet size={18} />, path: "/store-admin/gst-reports" },
+  { label: "Settlements", icon: <Wallet size={18} />, path: "/store-admin/settlements" },
   {
     label: "Catalog",
     icon: <UtensilsCrossed size={18} />,
@@ -65,8 +72,11 @@ const theatreScreensMenuItem: MenuGroup = {
 
 const hallMenu: MenuGroup[] = [
   { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/store-admin/hall" },
+  { label: "GST Reports", icon: <FileSpreadsheet size={18} />, path: "/store-admin/gst-reports" },
+  { label: "Settlements", icon: <Wallet size={18} />, path: "/store-admin/settlements" },
   { label: "POS", icon: <ShoppingCart size={18} />, path: "/store-admin/hall/desk" },
   { label: "Orders", icon: <ClipboardList size={18} />, path: "/store-admin/hall/tokens" },
+  { label: "Sopzy Orders", icon: <ClipboardList size={18} />, path: "/store-admin/hall/app-orders" },
   { label: "Counters", icon: <Store size={18} />, path: "/store-admin/hall/counters" },
 ];
 
@@ -82,8 +92,14 @@ const counterOrdersItem: MenuGroup = {
   path: "/store-admin/counter-orders",
 };
 
+const counterAppOrdersItem: MenuGroup = {
+  label: "Sopzy Orders",
+  icon: <ClipboardList size={18} />,
+  path: "/store-admin/counter-app-orders",
+};
+
 const counterKitchenItem: MenuGroup = {
-  label: "Live Tokens",
+  label: "Live Orders",
   icon: <ChefHat size={18} />,
   path: "/store-admin/live-tokens",
 };
@@ -106,6 +122,9 @@ const superAdminMenu: MenuGroup[] = [
   { label: "Categories", icon: <LayoutGrid size={18} />, path: "/admin/categories" },
   { label: "Delivery Partners", icon: <Bike size={18} />, path: "/admin/delivery-partners" },
   { label: "Delivery Pay", icon: <CreditCard size={18} />, path: "/admin/delivery-pay" },
+  { label: "Settlements", icon: <Wallet size={18} />, path: "/admin/settlements" },
+  { label: "Referrals", icon: <Gift size={18} />, path: "/admin/referrals" },
+  { label: "Ads", icon: <Megaphone size={18} />, path: "/admin/ads" },
 ];
 
 interface SidebarProps {
@@ -146,6 +165,7 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
   const isTheatre = storeType === "theatre";
   const isRestaurant = storeType === "restaurant";
   const isCafe = storeType === "cafe";
+  const isTeaShop = storeType === "tea_shop";
 
   const storeId = localStorage.getItem("store_id") || "";
   const [planName, setPlanName] = useState("");
@@ -157,6 +177,24 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
       return false;
     }
   });
+  const [posEnabled, setPosEnabled] = useState(() => {
+    try {
+      const raw = localStorage.getItem("store");
+      return JSON.parse(raw || "{}")?.pos_enabled !== false;
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    if (!isStoreAdmin || !storeId) return;
+    storeApi.getById(storeId)
+      .then((s) => {
+        setPosEnabled(s.pos_enabled !== false);
+        try { localStorage.setItem("store", JSON.stringify(s)); } catch { /* ignore */ }
+      })
+      .catch(() => {});
+  }, [isStoreAdmin, storeId]);
 
   useEffect(() => {
     if (!isStoreAdmin || !storeId) return;
@@ -172,6 +210,7 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
     storeApi.getById(storeId)
       .then((s) => {
         setAllowCaptainPrint(!!s.allow_captain_print);
+        setPosEnabled(s.pos_enabled !== false);
         try { localStorage.setItem("store", JSON.stringify(s)); } catch { /* ignore */ }
       })
       .catch(() => {});
@@ -181,13 +220,13 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
 
   // Restaurant and cafe admins use the dine-in POS (table# + mobile) as their only POS, and
   // manage staff — the kitchen (KOT) board is for KOT users only.
-  // Food-only pages (Sopzy orders, banners) hide for tea/theatre.
+  // Tea shops get Sopzy Orders too (app delivery), but no banners.
   // Their POS Orders shows as plain "Orders". Restaurant + cafe unchanged.
   const foodMenu: MenuGroup[] = (isRestaurant || isCafe)
     ? storeAdminMenu
     : storeAdminMenu
         .filter(
-          (m) => m.path !== "/store-admin/sopzy-orders" && m.path !== "/store-admin/banners"
+          (m) => m.path !== "/store-admin/banners" && (isTeaShop || m.path !== "/store-admin/sopzy-orders")
         )
         .map((m) =>
           m.path === "/store-admin/orders" ? { ...m, label: "Orders" } : m
@@ -203,7 +242,7 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
       return false;
     }
   })();
-  // Counters: Dashboard, Catalog, Live Tokens, Counter Orders,
+  // Counters: Dashboard, Catalog, Live Orders, Counter Orders,
   // Sopzy Orders. No Staff for now. Banners stay.
   const counterMenu = (base: MenuGroup[]): MenuGroup[] => {
     const ordered: MenuGroup[] = [];
@@ -214,7 +253,7 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
         ordered.push(m);
       }
     }
-    ordered.push(counterKitchenItem, counterOrdersItem);
+    ordered.push(counterKitchenItem, counterOrdersItem, counterAppOrdersItem);
     return ordered;
   };
   const noPos = (base: MenuGroup[]): MenuGroup[] =>
@@ -231,12 +270,24 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
       : isTheatre
         ? [...noPos(foodMenu), theatreScreensMenuItem]
         : noPos(foodMenu);
+  const appOnlyMenu = (base: MenuGroup[]): MenuGroup[] => {
+    if (posEnabled) return base;
+    return base
+      .filter((m) => m.path !== "/store-admin/orders")
+      .map((m) =>
+        m.path === "/store-admin/create-order" || m.path === "/restaurant/pos"
+          ? { ...m, label: "Running Orders", path: "/store-admin/create-order" }
+          : m
+      );
+  };
   const menuGroups: MenuGroup[] = isSuperAdmin
     ? superAdminMenu
     : isStoreAdmin
-      ? storeMenu
+      ? appOnlyMenu(storeMenu)
       : role === "captain"
-        ? captainMenu
+        ? posEnabled
+          ? captainMenu
+          : []
         : role === "kot"
           ? kotMenu
           : [];
@@ -370,6 +421,8 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
             )
           )}
         </nav>
+
+        <AdSlot slot="sidebar" variant="sidebar" className="mx-2 mb-2 max-h-[394px]" />
 
         <div className="px-2 py-3 border-t border-navy-light relative" ref={userMenuRef}>
           <button

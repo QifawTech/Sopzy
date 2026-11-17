@@ -2,11 +2,13 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useSidebar } from "./SidebarContext";
 import { roleHome, getRole } from "@/lib/permissions";
+import { AdSlot } from "@/components/ads/AdSlot";
 
 // Top-level sidebar destinations. No back needed here.
 // Inner screens (detail, add, edit, settings) show the arrow.
 const TOP_LEVEL_PATHS = new Set([
   "/store-admin/dashboard",
+  "/store-admin/settlements",
   "/store-admin/orders",
   "/store-admin/create-order",
   "/store-admin/pages",
@@ -25,8 +27,10 @@ const TOP_LEVEL_PATHS = new Set([
   "/admin/stores",
   "/admin/plans",
   "/admin/banners",
+  "/admin/ads",
   "/admin/delivery-partners",
   "/admin/delivery-pay",
+  "/admin/settlements",
 ]);
 
 // Dynamic top screens (counter menu page). Details keep the arrow.
@@ -58,7 +62,7 @@ export function Breadcrumb({ items }: BreadcrumbProps) {
   };
 
   return (
-    <nav className="flex items-center gap-3 text-sm text-subtle mb-6">
+    <nav className="relative flex items-center gap-3 text-sm text-subtle mb-6">
       {showBack && (
         <button
           onClick={goBack}
@@ -92,6 +96,11 @@ export function Breadcrumb({ items }: BreadcrumbProps) {
           )}
         </span>
       ))}
+      <AdSlot
+        slot="top"
+        variant="top"
+        className="absolute left-1/2 top-1/2 z-10 hidden w-[688px] -translate-x-1/2 -translate-y-1/2 min-[1350px]:block"
+      />
     </nav>
   );
 }

@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/delivery_order.dart';
 import '../blocs/delivery_bloc.dart';
+import '../widgets/rider_pay_line.dart';
 
 class DeliveryDetailScreen extends StatefulWidget {
   final String orderId;
@@ -86,11 +87,31 @@ class _DeliveryDetailScreenState extends State<DeliveryDetailScreen> {
                     Text(o.address ?? 'Address not available',
                         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.navy)),
                     const SizedBox(height: 4),
-                    Text('Rs.${o.orderTotal.toStringAsFixed(0)} · ${o.itemCount} items · ${o.status.replaceAll('_', ' ')}',
+                    Text('Rs.${o.orderTotal.toStringAsFixed(2)} · ${o.itemCount} items · ${o.status.replaceAll('_', ' ')}',
                         style: const TextStyle(color: AppColors.subtle, fontSize: 13)),
-                    const SizedBox(height: 4),
-                    Text('Your payout: Rs.${o.payout.toStringAsFixed(0)}',
-                        style: const TextStyle(color: AppColors.success, fontSize: 14, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text('Pickup: ${o.storeName}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.navy)),
+                    if (o.riderToStoreKm != null || o.storeToCustomerKm != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          [
+                            if (o.riderToStoreKm != null)
+                              'you → store ${o.riderToStoreKm!.toStringAsFixed(2)} km',
+                            if (o.storeToCustomerKm != null)
+                              'store → customer ${o.storeToCustomerKm!.toStringAsFixed(2)} km',
+                          ].join(' · '),
+                          style: const TextStyle(fontSize: 12, color: AppColors.subtle),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    RiderPayLine(
+                      pay: o.riderPay,
+                      fallbackFee: o.deliveryFee,
+                      fallbackNet: o.riderPayout,
+                      showPercent: true,
+                    ),
                   ],
                 ),
               ),

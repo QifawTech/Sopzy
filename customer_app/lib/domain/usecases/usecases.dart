@@ -91,8 +91,8 @@ class GetAddresses {
 class SaveAddress {
   final AuthRepository repo;
   SaveAddress(this.repo);
-  Future<CustomerAddress> call({required String label, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng}) =>
-      repo.addAddress(label: label, flat: flat, address: address, landmark: landmark, phone: phone, lat: lat, lng: lng);
+  Future<CustomerAddress> call({required String label, String? receiverName, String? flat, required String address, String? landmark, String? phone, required double lat, required double lng}) =>
+      repo.addAddress(label: label, receiverName: receiverName, flat: flat, address: address, landmark: landmark, phone: phone, lat: lat, lng: lng);
 }
 
 class DeleteAddress {

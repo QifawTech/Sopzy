@@ -32,6 +32,7 @@ from app.services.order_service import (
     get_orders_by_store,
     get_today_orders,
     handover_order,
+    reject_customer_order,
     remove_restaurant_order_batch,
     update_order_status,
 )
@@ -94,6 +95,11 @@ async def get_orders(
             "gst_percent": o.gst_percent,
             "gst_amount": o.gst_amount,
             "gst_inclusive": o.gst_inclusive,
+            "gst_exempt": bool(o.gst_exempt),
+            "taxable_value": float(o.taxable_value or 0.0),
+            "cgst_amount": float(o.cgst_amount or 0.0),
+            "sgst_amount": float(o.sgst_amount or 0.0),
+            "exempt_amount": float(o.exempt_amount or 0.0),
             "order_total": o.order_total,
             "payment_method": o.payment_method,
             "status": o.status,
@@ -197,6 +203,21 @@ async def refund_order(
         reason=data.reason,
         by_user_id=current_user.id,
         allowed_store=allowed_store,
+    )
+
+
+@router.post("/orders/{order_id}/reject", response_model=Order)
+async def reject_order(
+    order_id: str,
+    current_user: User = Depends(require_roles("store_admin", "captain")),
+) -> Order:
+    """Reject an app order before pickup and record a full refund."""
+    role = resolve_role(
+        current_user.role, current_user.is_super_admin, current_user.is_store_admin
+    )
+    allowed_store = None if role == "super_admin" else current_user.store
+    return await reject_customer_order(
+        order_id, by_user_id=current_user.id, allowed_store=allowed_store
     )
 
 

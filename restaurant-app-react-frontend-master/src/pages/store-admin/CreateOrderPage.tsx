@@ -6,14 +6,31 @@ import { menuApi, orderApi, quoteApi, paymentApi, storeApi } from "@/lib/api";
 import { formatCurrency } from "@/lib/utils";
 import { computeCharges, getStoredChargeConfig, type ChargeConfig } from "@/lib/charges";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
+import { TeaAppOrdersPanel } from "@/components/store-admin/orders/TeaAppOrdersPanel";
 import { reconnectSerial, reconnectBluetooth, printReceipt, getConnectionMode } from "@/lib/printer";
 import { buildEscPosReceipt, buildHtmlReceipt } from "@/lib/receipt";
-import type { MenuItem, MenuCategory, CartItem, PaymentMethod, QRInitiateResponse } from "@/types";
+import type { MenuItem, MenuCategory, CartItem, PaymentMethod, QRInitiateResponse, Order } from "@/types";
 
 type PaymentStep = "qr" | "success";
 
 export default function CreateOrderPage() {
   const storeId = localStorage.getItem("store_id") || "";
+  const isTeaShop = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("store") || "{}")?.type === "tea_shop";
+    } catch {
+      return false;
+    }
+  })();
+  const [posEnabled, setPosEnabled] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("store") || "{}")?.pos_enabled !== false;
+    } catch {
+      return true;
+    }
+  });
+  const isAppOnly = !posEnabled;
+  const showRunningOrders = isTeaShop || isAppOnly;
   const [items, setItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -23,6 +40,7 @@ export default function CreateOrderPage() {
     const saved = sessionStorage.getItem("admin_cart");
     return saved ? JSON.parse(saved) : [];
   });
+  const [appOrders, setAppOrders] = useState<Order[]>([]);
   const [isOrdering, setIsOrdering] = useState(false);
   // Seed from the localStorage snapshot, then refresh from the server so a config
   // change (e.g. GST type) is reflected without re-login.
@@ -41,9 +59,36 @@ export default function CreateOrderPage() {
     sessionStorage.setItem("admin_cart", JSON.stringify(cart));
   }, [cart]);
 
+  const loadAppOrders = useCallback(async (): Promise<void> => {
+    if (!showRunningOrders || !storeId) return;
+    try {
+      const today = await orderApi.getToday(storeId);
+      setAppOrders(
+        today.filter(
+          (o) =>
+            o.order_type === "app" &&
+            o.restaurant_service?.method === "delivery" &&
+            !["handed_over", "delivered", "cancelled", "rejected"].includes(o.status)
+        )
+      );
+    } catch {
+      // app-order polling must not break the POS
+    }
+  }, [showRunningOrders, storeId]);
+
+  useEffect(() => {
+    if (!showRunningOrders) return;
+    void loadAppOrders();
+    const timer = window.setInterval(() => void loadAppOrders(), 10000);
+    return () => window.clearInterval(timer);
+  }, [showRunningOrders, loadAppOrders]);
+
   useEffect(() => {
     if (!storeId) return;
-    storeApi.getById(storeId).then((s) => setChargeConfig(s)).catch(() => {});
+    storeApi.getById(storeId).then((s) => {
+      setChargeConfig(s);
+      setPosEnabled(s.pos_enabled !== false);
+    }).catch(() => {});
     Promise.all([menuApi.getAdminMenu(storeId, 1, 100, true), menuApi.getCategories(storeId, 1, 100, true)])
       .then(([menuResult, catResult]) => {
         const activeCategoryIds = new Set(catResult.items.map((c) => c._id));
@@ -69,8 +114,20 @@ export default function CreateOrderPage() {
   }, []);
 
   const storeName = localStorage.getItem("store_name") || "Store";
+  const gstin = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("store") || "{}").gstin || "";
+    } catch {
+      return "";
+    }
+  })();
 
-  const autoPrintReceipt = async (orderId: string, orderTotal: number, cartItems: CartItem[]): Promise<void> => {
+  const autoPrintReceipt = async (
+    orderId: string,
+    orderTotal: number,
+    cartItems: CartItem[],
+    bill: ReturnType<typeof computeCharges>
+  ): Promise<void> => {
     const receiptData = {
       storeName,
       orderId,
@@ -83,6 +140,14 @@ export default function CreateOrderPage() {
         variant: c.variant,
         addons: c.addons,
       })),
+      subtotal: bill.subtotal,
+      gstPercent: bill.gstPercent,
+      gstAmount: bill.gstAmount,
+      gstInclusive: bill.gstInclusive,
+      gstExempt: bill.gstExempt,
+      cgstAmount: bill.cgstAmount,
+      sgstAmount: bill.sgstAmount,
+      gstin,
       total: orderTotal,
       date: new Date().toLocaleString("en-IN"),
     };
@@ -148,7 +213,12 @@ export default function CreateOrderPage() {
     return result.order_id;
   };
 
-  const startPolling = (orderId: string, cartSnapshot: CartItem[], total: number): void => {
+  const startPolling = (
+    orderId: string,
+    cartSnapshot: CartItem[],
+    total: number,
+    bill: ReturnType<typeof computeCharges>
+  ): void => {
     pollingRef.current = setInterval(async () => {
       try {
         const status = await paymentApi.getStatus(orderId);
@@ -156,7 +226,7 @@ export default function CreateOrderPage() {
           stopPollingAndTimer();
           setPaymentStep("success");
           setOrderSuccess({ orderId, orderTotal: total, transactionId: status.transaction_id || undefined });
-          await autoPrintReceipt(orderId, total, cartSnapshot);
+          await autoPrintReceipt(orderId, total, cartSnapshot, bill);
           orderApi.markPrinted(orderId).catch(() => {});
           setCart([]);
         }
@@ -188,7 +258,7 @@ export default function CreateOrderPage() {
       if (paymentMethod === "cash") {
         const orderId = await createOrderAndQuote("cash");
         toast.success("Order created successfully");
-        await autoPrintReceipt(orderId, charges.total, cart);
+        await autoPrintReceipt(orderId, charges.total, cart, charges);
         orderApi.markPrinted(orderId).catch(() => {});
         setCart([]);
       } else {
@@ -198,7 +268,7 @@ export default function CreateOrderPage() {
         setQrData(qr);
         setPaymentStep("qr");
         setShowPaymentPopup(true);
-        startPolling(orderId, cartSnapshot, charges.total);
+        startPolling(orderId, cartSnapshot, charges.total, charges);
         startCountdown(qr.expires_in);
       }
     } catch {
@@ -225,13 +295,29 @@ export default function CreateOrderPage() {
     return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
+  if (isAppOnly) {
+    return (
+      <div className="space-y-6">
+        <Breadcrumb items={[{ label: storeName }, { label: "Running Orders" }]} />
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-semibold text-heading">Running Orders</h1>
+        </div>
+        {appOrders.length === 0 ? (
+          <p className="text-sm text-subtle text-center py-10">No running orders right now.</p>
+        ) : (
+          <TeaAppOrdersPanel orders={appOrders} onChanged={() => void loadAppOrders()} />
+        )}
+      </div>
+    );
+  }
+
   if (isLoading) return <div className="flex items-center justify-center py-12"><Loader2 size={24} className="animate-spin text-heading" /></div>;
 
   return (
-    <div className="space-y-6">
+    <div className={isTeaShop ? "flex flex-col h-[calc(100vh-4rem)] gap-4" : "space-y-6"}>
       <Breadcrumb items={[{ label: localStorage.getItem("store_name") || "Store" }, { label: "Orders", path: "/store-admin/orders" }, { label: "Create Order" }]} />
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 flex flex-col gap-4">
+      <div className={`grid grid-cols-1 lg:grid-cols-3 gap-6 ${isTeaShop ? "flex-1 min-h-0 overflow-hidden" : ""}`}>
+        <div className={`lg:col-span-2 flex flex-col gap-4 ${isTeaShop ? "min-h-0 overflow-hidden" : ""}`}>
           <div className="flex flex-wrap gap-3 sticky top-0 z-10">
             <div className="relative flex-1 min-w-[200px]">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
@@ -242,7 +328,7 @@ export default function CreateOrderPage() {
               {categories.map((c) => <option key={c._id} value={c._id}>{c.category_name}</option>)}
             </select>
           </div>
-          <div className="overflow-y-auto max-h-[calc(100vh-220px)] grid grid-cols-3 md:grid-cols-4 gap-3 content-start">
+          <div className={`overflow-y-auto grid grid-cols-3 md:grid-cols-4 gap-3 content-start ${isTeaShop ? "flex-1 min-h-0" : "max-h-[calc(100vh-220px)]"}`}>
             {filteredItems.map((item) => {
               const inCart = cart.some((c) => c.item_id === item._id);
               return (
@@ -272,13 +358,13 @@ export default function CreateOrderPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-card-border h-fit sticky top-6">
+        <div className={`bg-white rounded-xl border border-card-border ${isTeaShop ? "flex flex-col h-full min-h-0 overflow-hidden" : "h-fit sticky top-6"}`}>
           <div className="p-4 border-b border-card-border flex items-center gap-2">
             <ShoppingCart size={18} className="text-heading" />
             <h3 className="font-semibold text-heading">Order Summary</h3>
             <span className="text-xs text-subtle">({cart.length} items)</span>
           </div>
-          <div className="p-4 max-h-80 overflow-y-auto">
+          <div className={`p-4 ${isTeaShop ? "flex-1 min-h-0 overflow-y-auto" : "max-h-80 overflow-y-auto"}`}>
             {cart.length === 0 ? (
               <p className="text-sm text-subtle text-center py-4">Add items to create an order</p>
             ) : (
@@ -304,25 +390,36 @@ export default function CreateOrderPage() {
             )}
           </div>
           {cart.length > 0 && (
-            <div className="p-4 border-t border-card-border space-y-3">
+            <div className="p-4 border-t border-card-border space-y-3 shrink-0">
               <div className="space-y-1.5">
                 <div className="flex justify-between text-sm">
                   <span className="text-subtle">Subtotal</span>
-                  <span className="font-medium text-heading">{formatCurrency(charges.subtotal)}</span>
+                  <span className="font-medium text-heading">
+                    {formatCurrency(charges.gstInclusive ? charges.subtotal - charges.gstAmount : charges.subtotal)}
+                  </span>
                 </div>
-                {charges.gstAmount > 0 && !charges.gstInclusive && (
+                {charges.gstAmount > 0 && (
+                  <>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-subtle">{charges.gstInclusive ? "Incl. CGST" : "CGST"} ({charges.gstPercent / 2}%)</span>
+                      <span className="font-medium text-heading">{formatCurrency(charges.cgstAmount)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-subtle">{charges.gstInclusive ? "Incl. SGST" : "SGST"} ({charges.gstPercent / 2}%)</span>
+                      <span className="font-medium text-heading">{formatCurrency(charges.sgstAmount)}</span>
+                    </div>
+                  </>
+                )}
+                {charges.gstExempt && (
                   <div className="flex justify-between text-sm">
-                    <span className="text-subtle">GST ({charges.gstPercent}%)</span>
-                    <span className="font-medium text-heading">{formatCurrency(charges.gstAmount)}</span>
+                    <span className="text-subtle">GST</span>
+                    <span className="font-medium text-heading">Exempt</span>
                   </div>
                 )}
                 <div className="flex justify-between pt-1.5 border-t border-card-border">
                   <span className="font-semibold text-heading">Total</span>
                   <span className="text-lg font-bold text-heading">{formatCurrency(charges.total)}</span>
                 </div>
-                {charges.gstAmount > 0 && charges.gstInclusive && (
-                  <p className="text-xs text-subtle">Incl. GST ({charges.gstPercent}%): {formatCurrency(charges.gstAmount)}</p>
-                )}
               </div>
               {/* <div className="flex justify-center gap-4 py-2">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -348,6 +445,18 @@ export default function CreateOrderPage() {
           )}
         </div>
       </div>
+
+      {isTeaShop && appOrders.length > 0 && (
+        <div className="shrink-0">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-heading">Running Orders</h3>
+          </div>
+          <TeaAppOrdersPanel
+            orders={appOrders}
+            onChanged={() => void loadAppOrders()}
+          />
+        </div>
+      )}
 
       {showPaymentPopup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">

@@ -13,6 +13,7 @@ export default function CreateStorePage() {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [type, setType] = useState<StoreType>("restaurant");
+  const [posEnabled, setPosEnabled] = useState(true);
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [gstin, setGstin] = useState("");
@@ -46,7 +47,7 @@ export default function CreateStorePage() {
     }
     setIsLoading(true);
     try {
-      const store = await storeApi.create({ name, type, email, phone, gstin, fssai_number: fssaiNumber, address, admin_username: adminUsername, admin_password: adminPassword, logo: logoBase64 || undefined, lat: shopLat, lng: shopLng, subscription: { plan_slug: planSlug, billing_cycle: billingCycle } });
+      const store = await storeApi.create({ name, type, email, phone, gstin, fssai_number: fssaiNumber, address, admin_username: adminUsername, admin_password: adminPassword, pos_enabled: posEnabled, logo: logoBase64 || undefined, lat: shopLat, lng: shopLng, subscription: { plan_slug: planSlug, billing_cycle: billingCycle } });
       if (menuFile) {
         await storeApi.importMenuFile(store.id, menuFile);
       }
@@ -76,6 +77,10 @@ export default function CreateStorePage() {
               <option value="cafe">Cafe</option>
               <option value="theatre">Theatre</option>
             </select>
+          </div>
+          <div className="flex items-center gap-2 md:col-span-2">
+            <input type="checkbox" id="create-store-pos" checked={posEnabled} onChange={(e) => setPosEnabled(e.target.checked)} className="w-4 h-4" />
+            <label htmlFor="create-store-pos" className="text-sm text-heading">POS enabled (uncheck for food-app-only store)</label>
           </div>
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Email *</label>

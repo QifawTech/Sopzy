@@ -1,9 +1,10 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_theme.dart';
 import '../blocs/auth_bloc.dart';
+import '../widgets/auth_widgets.dart';
+import '../../core/utils/image_upload.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -19,14 +20,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _phoneCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _referralCtrl = TextEditingController();
   String? _vehicleType;
   final _vehicleNameCtrl = TextEditingController();
   final _aadharCtrl = TextEditingController();
   final _dlCtrl = TextEditingController();
-  String? _profileImageBase64;
+  String? _profileImageUrl;
   String? _aadharImage;
   String? _dlImage;
-  bool _obscure = true;
   bool _loading = false;
   final _picker = ImagePicker();
 
@@ -37,10 +38,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
       maxHeight: 400,
       imageQuality: 70,
     );
-    if (image != null) {
+    if (image == null) return;
+    setState(() => _loading = true);
+    try {
       final bytes = await image.readAsBytes();
-      setState(() => _profileImageBase64 = 'data:image/jpeg;base64,${base64Encode(bytes)}');
-    }
+      final url = await ImageUploader.uploadImage(bytes, image.name);
+      if (url != null) {
+        setState(() => _profileImageUrl = url);
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
   }
 
   Future<String?> _pickDocumentImage() async {
@@ -50,11 +57,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
       maxHeight: 800,
       imageQuality: 80,
     );
-    if (image != null) {
+    if (image == null) return null;
+    setState(() => _loading = true);
+    try {
       final bytes = await image.readAsBytes();
-      return 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      final url = await ImageUploader.uploadImage(bytes, image.name);
+      if (mounted) setState(() => _loading = false);
+      return url;
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+      return null;
     }
-    return null;
   }
 
   void _submit() async {
@@ -71,13 +84,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
       phone: _phoneCtrl.text.trim(),
       username: _usernameCtrl.text.trim(),
       password: _passwordCtrl.text,
-      profileImage: _profileImageBase64,
+      profileImage: _profileImageUrl,
       vehicleType: _vehicleType,
       vehicleName: _vehicleNameCtrl.text.trim().isEmpty ? null : _vehicleNameCtrl.text.trim(),
       aadharNumber: _aadharCtrl.text.trim().isEmpty ? null : _aadharCtrl.text.trim(),
       aadharImage: _aadharImage,
       drivingLicenseNumber: _dlCtrl.text.trim().isEmpty ? null : _dlCtrl.text.trim(),
       drivingLicenseImage: _dlImage,
+      referralCode: _referralCtrl.text.trim().isEmpty ? null : _referralCtrl.text.trim(),
     ));
 
     if (mounted) setState(() => _loading = false);
@@ -90,10 +104,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _phoneCtrl.dispose();
     _usernameCtrl.dispose();
     _passwordCtrl.dispose();
+    _referralCtrl.dispose();
     _vehicleNameCtrl.dispose();
     _aadharCtrl.dispose();
     _dlCtrl.dispose();
     super.dispose();
+  }
+
+  Widget _section(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 10),
+      child: Text(
+        title,
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.navy),
+      ),
+    );
   }
 
   @override
@@ -101,7 +126,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return BlocConsumer<AuthBloc, AuthState>(
       listener: (context, state) {
         if (state is AuthError) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(state.message), backgroundColor: AppColors.danger));
           setState(() => _loading = false);
         }
         if (state is AuthPendingApproval) {
@@ -109,114 +133,175 @@ class _RegisterScreenState extends State<RegisterScreen> {
         }
       },
       builder: (context, state) {
-        return Scaffold(
-          appBar: AppBar(title: const Text('Become a Delivery Partner')),
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: GestureDetector(
-                        onTap: _pickProfileImage,
-                        child: Stack(
-                          children: [
-                            CircleAvatar(
-                              radius: 50,
-                              backgroundColor: AppColors.mutedBg,
-                              backgroundImage: _profileImageBase64 != null
-                                  ? MemoryImage(base64Decode(_profileImageBase64!.split(',').last))
-                                  : null,
-                              child: _profileImageBase64 == null
-                                  ? const Icon(Icons.person_outline, size: 40, color: AppColors.subtle)
-                                  : null,
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              right: 0,
-                              child: Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: const BoxDecoration(color: AppColors.coral, shape: BoxShape.circle),
-                                child: const Icon(Icons.camera_alt, size: 16, color: Colors.white),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Center(
-                      child: Text('Tap to add profile photo', style: TextStyle(color: AppColors.subtle, fontSize: 12)),
-                    ),
-                    const SizedBox(height: 20),
-                    const Text('Personal Details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.navy)),
-                    const SizedBox(height: 12),
-                    TextFormField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Full Name *', prefixIcon: Icon(Icons.person_outline)),
-                      validator: (v) => v == null || v.trim().length < 2 ? 'Required' : null),
-                    const SizedBox(height: 12),
-                    TextFormField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email *', prefixIcon: Icon(Icons.email_outlined)),
-                      validator: (v) => (v == null || !v.contains('@')) ? 'Valid email required' : null),
-                    const SizedBox(height: 12),
-                    TextFormField(controller: _phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number *', prefixIcon: Icon(Icons.phone_outlined)),
-                      validator: (v) => (v == null || v.trim().length < 10) ? 'Valid phone required' : null),
-                    const SizedBox(height: 12),
-                    TextFormField(controller: _usernameCtrl, decoration: const InputDecoration(labelText: 'Username *', prefixIcon: Icon(Icons.alternate_email)),
-                      validator: (v) => (v == null || v.trim().length < 3) ? 'At least 3 characters' : null),
-                    const SizedBox(height: 12),
-                    TextFormField(controller: _passwordCtrl, obscureText: _obscure, decoration: InputDecoration(
-                        labelText: 'Password *', prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setState(() => _obscure = !_obscure),
-                        )),
-                      validator: (v) => (v == null || v.length < 6) ? 'At least 6 characters' : null),
-                    const SizedBox(height: 24),
-                    const Text('Vehicle Details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.navy)),
-                    const SizedBox(height: 12),
-                    const Text('Do you have a bike or scooty?', style: TextStyle(color: AppColors.subtle, fontSize: 14)),
-                    const SizedBox(height: 8),
-                    Row(
+        final error = state is AuthError ? state.message : null;
+        return AuthShell(
+          brand: 'Sopzy Rider',
+          role: 'RIDER',
+          icon: Icons.delivery_dining,
+          headline: 'Join the\nSopzy fleet.',
+          tagline: 'Complete your profile and start earning with Sopzy.',
+          title: 'Become a partner',
+          subtitle: 'Tell us about you and your vehicle.',
+          onBack: () => Navigator.of(context).maybePop(),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: GestureDetector(
+                    onTap: _pickProfileImage,
+                    child: Stack(
                       children: [
-                        Expanded(child: _VehicleChip(label: 'Bike', icon: Icons.two_wheeler, selected: _vehicleType == 'bike', onTap: () => setState(() => _vehicleType = 'bike'))),
-                        const SizedBox(width: 12),
-                        Expanded(child: _VehicleChip(label: 'Scooty', icon: Icons.electric_scooter, selected: _vehicleType == 'scooty', onTap: () => setState(() => _vehicleType = 'scooty'))),
+                        CircleAvatar(
+                          radius: 46,
+                          backgroundColor: AppColors.mutedBg,
+                          backgroundImage: _profileImageUrl != null
+                              ? NetworkImage(_profileImageUrl!)
+                              : null,
+                          child: _profileImageUrl == null
+                              ? const Icon(Icons.person_outline, size: 38, color: AppColors.subtle)
+                              : null,
+                        ),
+                        Positioned(
+                          bottom: 0,
+                          right: 0,
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: const BoxDecoration(color: AppColors.coral, shape: BoxShape.circle),
+                            child: const Icon(Icons.camera_alt, size: 15, color: Colors.white),
+                          ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    TextFormField(controller: _vehicleNameCtrl, decoration: const InputDecoration(labelText: 'Vehicle Name (e.g., Honda Activa)', prefixIcon: Icon(Icons.directions_car))),
-                    const SizedBox(height: 24),
-                    const Text('Documents', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.navy)),
-                    const SizedBox(height: 12),
-                    TextFormField(controller: _aadharCtrl, decoration: const InputDecoration(labelText: 'Aadhar Number', prefixIcon: Icon(Icons.badge_outlined))),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: () async { final img = await _pickDocumentImage(); if (img != null) setState(() => _aadharImage = img); },
-                      icon: Icon(_aadharImage != null ? Icons.check : Icons.upload),
-                      label: Text(_aadharImage != null ? 'Aadhar Image Added' : 'Upload Aadhar Card Image'),
-                      style: OutlinedButton.styleFrom(foregroundColor: _aadharImage != null ? AppColors.success : AppColors.navy),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(controller: _dlCtrl, decoration: const InputDecoration(labelText: 'Driving License Number', prefixIcon: Icon(Icons.credit_card))),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: () async { final img = await _pickDocumentImage(); if (img != null) setState(() => _dlImage = img); },
-                      icon: Icon(_dlImage != null ? Icons.check : Icons.upload),
-                      label: Text(_dlImage != null ? 'License Image Added' : 'Upload Driving License Image'),
-                      style: OutlinedButton.styleFrom(foregroundColor: _dlImage != null ? AppColors.success : AppColors.navy),
-                    ),
-                    const SizedBox(height: 32),
-                    ElevatedButton(
-                      onPressed: _loading ? null : _submit,
-                      child: _loading
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('Submit Application'),
-                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Center(
+                  child: Text('Tap to add profile photo', style: TextStyle(color: AppColors.subtle, fontSize: 12)),
+                ),
+                const SizedBox(height: 20),
+                _section('Personal Details'),
+                AuthField(
+                  controller: _nameCtrl,
+                  label: 'Full Name *',
+                  hint: 'Your full name',
+                  icon: Icons.person_outline,
+                  capitalization: TextCapitalization.words,
+                  validator: (v) => v == null || v.trim().length < 2 ? 'Required' : null,
+                ),
+                AuthField(
+                  controller: _emailCtrl,
+                  label: 'Email *',
+                  hint: 'you@example.com',
+                  icon: Icons.email_outlined,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: (v) => (v == null || !v.contains('@')) ? 'Valid email required' : null,
+                ),
+                AuthField(
+                  controller: _phoneCtrl,
+                  label: 'Phone Number *',
+                  hint: '10-digit mobile number',
+                  icon: Icons.phone_outlined,
+                  keyboardType: TextInputType.phone,
+                  validator: (v) => (v == null || v.trim().length < 10) ? 'Valid phone required' : null,
+                ),
+                AuthField(
+                  controller: _usernameCtrl,
+                  label: 'Username *',
+                  hint: 'Choose a username',
+                  icon: Icons.alternate_email,
+                  validator: (v) => (v == null || v.trim().length < 3) ? 'At least 3 characters' : null,
+                ),
+                AuthField(
+                  controller: _passwordCtrl,
+                  label: 'Password *',
+                  hint: 'At least 6 characters',
+                  icon: Icons.lock_outline,
+                  password: true,
+                  validator: (v) => (v == null || v.length < 6) ? 'At least 6 characters' : null,
+                ),
+                AuthField(
+                  controller: _referralCtrl,
+                  label: 'Referral Code (optional)',
+                  hint: 'Code from the rider who invited you',
+                  icon: Icons.card_giftcard_outlined,
+                  capitalization: TextCapitalization.characters,
+                ),
+                _section('Vehicle Details'),
+                const Text('Do you have a bike or scooty?', style: TextStyle(color: AppColors.subtle, fontSize: 13.5)),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _VehicleChip(label: 'Bike', icon: Icons.two_wheeler, selected: _vehicleType == 'bike', onTap: () => setState(() => _vehicleType = 'bike'))),
+                    const SizedBox(width: 12),
+                    Expanded(child: _VehicleChip(label: 'Scooty', icon: Icons.electric_scooter, selected: _vehicleType == 'scooty', onTap: () => setState(() => _vehicleType = 'scooty'))),
                   ],
                 ),
-              ),
+                const SizedBox(height: 16),
+                AuthField(
+                  controller: _vehicleNameCtrl,
+                  label: 'Vehicle Name',
+                  hint: 'e.g., Honda Activa',
+                  icon: Icons.directions_car,
+                  capitalization: TextCapitalization.words,
+                ),
+                _section('Documents'),
+                AuthField(
+                  controller: _aadharCtrl,
+                  label: 'Aadhar Number',
+                  hint: 'Your Aadhar number',
+                  icon: Icons.badge_outlined,
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final img = await _pickDocumentImage();
+                    if (img != null) setState(() => _aadharImage = img);
+                  },
+                  icon: Icon(_aadharImage != null ? Icons.check : Icons.upload, size: 18),
+                  label: Text(_aadharImage != null ? 'Aadhar Image Added' : 'Upload Aadhar Card Image'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _aadharImage != null ? AppColors.success : AppColors.navy,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    side: const BorderSide(color: AppColors.cardBorder),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                AuthField(
+                  controller: _dlCtrl,
+                  label: 'Driving License Number',
+                  hint: 'Your driving license number',
+                  icon: Icons.credit_card,
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final img = await _pickDocumentImage();
+                    if (img != null) setState(() => _dlImage = img);
+                  },
+                  icon: Icon(_dlImage != null ? Icons.check : Icons.upload, size: 18),
+                  label: Text(_dlImage != null ? 'License Image Added' : 'Upload Driving License Image'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _dlImage != null ? AppColors.success : AppColors.navy,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    side: const BorderSide(color: AppColors.cardBorder),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                if (error != null) AuthErrorBanner(error),
+                AuthButton(
+                  label: 'Submit Application',
+                  loading: _loading,
+                  onPressed: _submit,
+                ),
+                const SizedBox(height: 10),
+                AuthSwitch(
+                  prompt: 'Already have an account?',
+                  action: 'Sign in',
+                  onTap: () => Navigator.of(context).maybePop(),
+                ),
+              ],
             ),
           ),
         );
@@ -235,13 +320,13 @@ class _VehicleChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
           color: selected ? AppColors.coral.withValues(alpha: 0.1) : AppColors.mutedBg,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: selected ? AppColors.coral : AppColors.cardBorder),
         ),
         child: Row(

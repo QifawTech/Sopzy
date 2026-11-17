@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../blocs/auth_bloc.dart';
+import '../widgets/auth_widgets.dart';
 
 class LoginScreen extends StatelessWidget {
   final VoidCallback? onRegister;
@@ -26,7 +27,6 @@ class _LoginViewState extends State<_LoginView> {
   final _usernameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _urlCtrl = TextEditingController(text: AppConfig.customUrl ?? AppConfig.apiBaseUrl);
-  bool _obscure = true;
   bool _savingUrl = false;
 
   void _submit() {
@@ -58,85 +58,66 @@ class _LoginViewState extends State<_LoginView> {
   @override
   Widget build(BuildContext context) {
     final loginScreen = context.findAncestorWidgetOfExactType<LoginScreen>();
-    return BlocConsumer<AuthBloc, AuthState>(
-      listener: (context, state) {
-        if (state is AuthError) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(state.message), backgroundColor: AppColors.danger));
-        }
-      },
+    return BlocBuilder<AuthBloc, AuthState>(
       builder: (context, state) {
         final loading = state is AuthLoading;
-        return Scaffold(
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 40),
-                    const Center(child: Icon(Icons.delivery_dining, color: AppColors.coral, size: 64)),
-                    const SizedBox(height: 16),
-                    const Text('Sopzy Delivery', textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: AppColors.navy)),
-                    const SizedBox(height: 4),
-                    const Text('Sign in to start delivering', textAlign: TextAlign.center, style: TextStyle(color: AppColors.subtle, fontSize: 14)),
-                    const SizedBox(height: 36),
-                    TextFormField(
-                      controller: _usernameCtrl,
-                      decoration: const InputDecoration(labelText: 'Username', prefixIcon: Icon(Icons.person_outline)),
-                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _passwordCtrl,
-                      obscureText: _obscure,
-                      decoration: InputDecoration(
-                        labelText: 'Password', prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setState(() => _obscure = !_obscure),
-                        ),
-                      ),
-                      validator: (v) => v == null || v.isEmpty ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _urlCtrl,
-                      keyboardType: TextInputType.url,
-                      decoration: const InputDecoration(
-                        labelText: 'Backend URL (temp for testing)',
-                        hintText: 'https://xyz.trycloudflare.com',
-                        prefixIcon: Icon(Icons.link_outlined),
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: _savingUrl ? null : _saveUrl,
-                        child: Text(_savingUrl ? 'Saving...' : 'Save URL'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ElevatedButton(
-                      onPressed: loading ? null : _submit,
-                      child: loading ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('Sign In'),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text("Don't have an account? ", style: TextStyle(color: AppColors.subtle)),
-                        TextButton(
-                          onPressed: () => loginScreen?.onRegister?.call(),
-                          child: const Text('Register', style: TextStyle(color: AppColors.coral, fontWeight: FontWeight.w600)),
-                        ),
-                      ],
-                    ),
-                  ],
+        final error = state is AuthError ? state.message : null;
+        return AuthShell(
+          brand: 'Sopzy Rider',
+          role: 'RIDER',
+          icon: Icons.delivery_dining,
+          headline: 'Ready to ride?\nEarn on every trip.',
+          tagline: 'Sign in to see delivery requests near you.',
+          title: 'Sign in',
+          subtitle: 'Welcome back, partner.',
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AuthField(
+                  controller: _usernameCtrl,
+                  label: 'Username',
+                  hint: 'your username',
+                  icon: Icons.person_outline,
+                  validator: (v) => v == null || v.trim().isEmpty ? 'Username is required' : null,
                 ),
-              ),
+                AuthField(
+                  controller: _passwordCtrl,
+                  label: 'Password',
+                  hint: 'Enter your password',
+                  icon: Icons.lock_outline,
+                  password: true,
+                  validator: (v) => v == null || v.isEmpty ? 'Password is required' : null,
+                ),
+                if (error != null) AuthErrorBanner(error),
+                AuthButton(
+                  label: 'Sign In',
+                  loading: loading,
+                  onPressed: _submit,
+                ),
+                const SizedBox(height: 10),
+                AuthSwitch(
+                  prompt: 'New here?',
+                  action: 'Apply as a delivery partner',
+                  onTap: () => loginScreen?.onRegister?.call(),
+                ),
+                const Divider(height: 32, color: AppColors.cardBorder),
+                AuthField(
+                  controller: _urlCtrl,
+                  label: 'Backend URL',
+                  hint: 'https://xyz.trycloudflare.com',
+                  icon: Icons.link_outlined,
+                  keyboardType: TextInputType.url,
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _savingUrl ? null : _saveUrl,
+                    child: Text(_savingUrl ? 'Saving...' : 'Save URL'),
+                  ),
+                ),
+              ],
             ),
           ),
         );

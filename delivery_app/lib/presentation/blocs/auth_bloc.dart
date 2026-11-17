@@ -27,15 +27,17 @@ class AuthRegisterRequested extends AuthEvent {
   final String? vehicleType, vehicleName, profileImage;
   final String? aadharNumber, aadharImage;
   final String? drivingLicenseNumber, drivingLicenseImage;
+  final String? referralCode;
   const AuthRegisterRequested({
     required this.name, required this.email, required this.phone,
     required this.username, required this.password,
     this.vehicleType, this.vehicleName, this.profileImage,
     this.aadharNumber, this.aadharImage,
     this.drivingLicenseNumber, this.drivingLicenseImage,
+    this.referralCode,
   });
   @override
-  List<Object?> get props => [name, email, phone, username, password, vehicleType, vehicleName, profileImage, aadharNumber, aadharImage, drivingLicenseNumber, drivingLicenseImage];
+  List<Object?> get props => [name, email, phone, username, password, vehicleType, vehicleName, profileImage, aadharNumber, aadharImage, drivingLicenseNumber, drivingLicenseImage, referralCode];
 }
 
 class AuthLogoutRequested extends AuthEvent {}
@@ -135,6 +137,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         vehicleType: event.vehicleType, vehicleName: event.vehicleName, profileImage: event.profileImage,
         aadharNumber: event.aadharNumber, aadharImage: event.aadharImage,
         drivingLicenseNumber: event.drivingLicenseNumber, drivingLicenseImage: event.drivingLicenseImage,
+        referralCode: event.referralCode,
       );
       debugPrint('[AUTH] Register API success, logging in...');
       await dataSource.login(username: event.username, password: event.password);

@@ -35,3 +35,4 @@ flutter_voice_plan.md
 voice_plan.md
 # Local helper scripts
 customer_app/run-voice.cmd
+.aider*
