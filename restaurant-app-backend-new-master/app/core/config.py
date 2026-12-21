@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
     frontend_app_url: str = "http://localhost:5173"
     cors_origins: list[str] = ["*"]
-    menu_images_bucket: str = "restaurant-app-menu-files"
+    menu_images_bucket: str = "restaurant-app-menu-files-053672718028"
     aws_region: str = "ap-south-2"
     # PhonePe TSP (partner). Sandbox creds in local .env only, never code.
     # Production values live in ECS task definition, never in files.
