@@ -19,6 +19,7 @@ from app.api.v1 import (
     dashboard,
     delivery,
     foodcourt,
+    franchise,
     global_categories,
     menu,
     orders,
@@ -46,6 +47,8 @@ from app.models.database import (
     Coupon,
     CustomerAddress,
     DeliveryTrip,
+    Franchise,
+    FranchiseCommission,
     GlobalCategory,
     HallBill,
     ScratchCard,
@@ -88,6 +91,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         document_models=[
             User,
             Ad,
+            Franchise,
+            FranchiseCommission,
             StoreModel,
             MenuItem,
             MenuCategory,
@@ -176,6 +181,7 @@ app.include_router(global_categories.router, prefix="/api/v1", tags=["global-cat
 app.include_router(customer.router, prefix="/api/v1", tags=["customer-search"])
 app.include_router(staff.router, prefix="/api/v1", tags=["staff"])
 app.include_router(store.router, prefix="/api/v1", tags=["store"])
+app.include_router(franchise.router, prefix="/api/v1", tags=["franchise"])
 app.include_router(menu.router, prefix="/api/v1", tags=["menu"])
 app.include_router(orders.router, prefix="/api/v1", tags=["orders"])
 app.include_router(quotes.router, prefix="/api/v1", tags=["quotes"])

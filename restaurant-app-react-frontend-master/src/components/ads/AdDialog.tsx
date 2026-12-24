@@ -15,11 +15,13 @@ const SLOTS: { value: AdPlacement; label: string }[] = [
   { value: "sidebar", label: "Sidebar" },
   { value: "top", label: "Top bar" },
   { value: "customer_popup", label: "Customer app popup" },
+  { value: "website_popup", label: "Website home popup" },
 ];
 
 export function AdDialog({ isOpen, onClose, onSuccess }: AdDialogProps) {
   const [title, setTitle] = useState("");
   const [slot, setSlot] = useState<AdPlacement>("sidebar");
+  const [linkUrl, setLinkUrl] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
   const [mediaType, setMediaType] = useState<AdMediaType>("image");
   const [uploading, setUploading] = useState(false);
@@ -44,6 +46,11 @@ export function AdDialog({ isOpen, onClose, onSuccess }: AdDialogProps) {
       toast.error("Upload an image or video first");
       return;
     }
+    const trimmedLink = linkUrl.trim();
+    if (trimmedLink && !/^https?:\/\//i.test(trimmedLink)) {
+      toast.error("Link must start with http:// or https://");
+      return;
+    }
     setIsLoading(true);
     try {
       await adApi.create({
@@ -51,12 +58,14 @@ export function AdDialog({ isOpen, onClose, onSuccess }: AdDialogProps) {
         media_type: mediaType,
         media_url: mediaUrl,
         title: title.trim() || undefined,
+        link_url: trimmedLink || undefined,
         active: true,
       });
       toast.success("Ad added");
       onSuccess();
       onClose();
       setTitle("");
+      setLinkUrl("");
       setMediaUrl("");
       setMediaType("image");
     } catch (err) {
@@ -101,6 +110,17 @@ export function AdDialog({ isOpen, onClose, onSuccess }: AdDialogProps) {
               placeholder="Summer offer"
               className="w-full px-3 py-2.5 text-sm"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-heading mb-1.5">Link URL (optional)</label>
+            <input
+              type="url"
+              value={linkUrl}
+              onChange={(event) => setLinkUrl(event.target.value)}
+              placeholder="https://example.com/offer"
+              className="w-full px-3 py-2.5 text-sm"
+            />
+            <p className="text-xs text-subtle mt-1.5">Opens in a new tab when someone clicks the ad.</p>
           </div>
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Image or video *</label>

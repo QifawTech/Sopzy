@@ -24,7 +24,7 @@ import type {
 export const DEFAULT_PAGE_SIZE = 10;
 
 export const queryKeys = {
-  stores: (page?: number, limit?: number) => ["stores", { page, limit }] as const,
+  stores: (page?: number, limit?: number, search?: string) => ["stores", { page, limit, search }] as const,
   store: (id: string) => ["stores", id] as const,
   storeByName: (name: string) => ["stores", "name", name] as const,
   adminMenu: (storeId: string, page?: number, limit?: number) => ["menu", "admin", storeId, { page, limit }] as const,
@@ -62,10 +62,10 @@ export function useUserProfile() {
 }
 
 // Stores
-export function useStores(page: number = 1, limit: number = DEFAULT_PAGE_SIZE) {
+export function useStores(page: number = 1, limit: number = DEFAULT_PAGE_SIZE, search: string = "") {
   return useQuery({
-    queryKey: queryKeys.stores(page, limit),
-    queryFn: () => storeApi.getAll(page, limit),
+    queryKey: queryKeys.stores(page, limit, search),
+    queryFn: () => storeApi.getAll(page, limit, search || undefined),
     placeholderData: keepPreviousData,
   });
 }

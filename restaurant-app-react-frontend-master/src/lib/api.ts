@@ -4,6 +4,7 @@ import type {
   Store,
   CreateStorePayload,
   CreateStoreResponse,
+  MenuImportResult,
   PaginatedResponse,
   MenuItem,
   CreateMenuItemPayload,
@@ -47,6 +48,13 @@ import type {
   CreateBannerPayload,
   Ad,
   CreateAdPayload,
+  Franchise,
+  FranchiseDetail,
+  FranchiseCreatePayload,
+  FranchiseUpdatePayload,
+  FranchiseStore,
+  FranchiseOrderSummary,
+  FranchiseCommissionReport,
 } from "@/types";
 
 declare module "axios" {
@@ -86,6 +94,9 @@ const clearAuthAndRedirect = (): void => {
   localStorage.removeItem("refresh_token");
   localStorage.removeItem("is_store_admin");
   localStorage.removeItem("is_super_admin");
+  localStorage.removeItem("is_franchise_admin");
+  localStorage.removeItem("franchise_id");
+  localStorage.removeItem("franchise_name");
   localStorage.removeItem("store");
   localStorage.removeItem("store_id");
   localStorage.removeItem("store_name");
@@ -182,8 +193,8 @@ export const authApi = {
 };
 
 export const storeApi = {
-  getAll: (page?: number, limit?: number): Promise<PaginatedResponse<Store>> =>
-    api.get<PaginatedResponse<Store>>("/stores", { params: { page, limit } }).then((r) => r.data),
+  getAll: (page?: number, limit?: number, search?: string): Promise<PaginatedResponse<Store>> =>
+    api.get<PaginatedResponse<Store>>("/stores", { params: { page, limit, search } }).then((r) => r.data),
   getByName: (storeName: string): Promise<Store> =>
     api.get<Store>(`/store/${storeName}`).then((r) => r.data),
   getById: (storeId: string): Promise<Store> =>
@@ -194,20 +205,22 @@ export const storeApi = {
     api.get<Store>(`/super-admin/store/${storeId}`).then((r) => r.data),
   getCredentials: (storeId: string): Promise<{ admin_username: string; admin_password: string }> =>
     api.get(`/super-admin/store/${storeId}/credentials`).then((r) => r.data),
+  resetAdminPassword: (storeId: string, newPassword: string): Promise<{ message: string }> =>
+    api.post(`/super-admin/store/${storeId}/reset-admin-password`, { new_password: newPassword }).then((r) => r.data),
   delete: (storeId: string): Promise<{ message: string }> =>
     api.delete(`/super-admin/store/${storeId}`).then((r) => r.data),
   create: (data: CreateStorePayload): Promise<CreateStoreResponse> =>
     api.post<CreateStoreResponse>("/store", data).then((r) => r.data),
   register: (data: CreateStorePayload): Promise<CreateStoreResponse> =>
     api.post<CreateStoreResponse>("/store/register", data).then((r) => r.data),
-  importMenuFile: (storeId: string, file: File): Promise<void> => {
+  importMenuFile: (storeId: string, file: File): Promise<MenuImportResult> => {
     const fd = new FormData();
     fd.append("file", file);
     return api
-      .post(`/store/${storeId}/import-menu-file`, fd, {
+      .post<MenuImportResult>(`/store/${storeId}/import-menu-file`, fd, {
         headers: { "Content-Type": "multipart/form-data" },
       })
-      .then(() => undefined);
+      .then((r) => r.data);
   },
   update: (storeId: string, data: Partial<Store>): Promise<Store> =>
     api.patch<Store>(`/store/${storeId}`, data).then((r) => r.data),
@@ -219,6 +232,87 @@ export const storeApi = {
     api.patch<{ message: string }>(`/store/${storeId}/payment-config`, data).then((r) => r.data),
   getSubscription: (storeId: string): Promise<StoreSubscriptionResponse> =>
     api.get<StoreSubscriptionResponse>(`/store/${storeId}/subscription`).then((r) => r.data),
+};
+
+export const franchiseApi = {
+  list: (params?: { limit?: number; skip?: number; search?: string }): Promise<PaginatedResponse<Franchise>> =>
+    api.get<PaginatedResponse<Franchise>>("/franchises", { params }).then((r) => r.data),
+  create: (data: FranchiseCreatePayload): Promise<Franchise> =>
+    api.post<Franchise>("/franchises", data).then((r) => r.data),
+  get: (franchiseId: string): Promise<FranchiseDetail> =>
+    api.get<FranchiseDetail>(`/franchises/${franchiseId}`).then((r) => r.data),
+  update: (franchiseId: string, data: FranchiseUpdatePayload): Promise<Franchise> =>
+    api.patch<Franchise>(`/franchises/${franchiseId}`, data).then((r) => r.data),
+  delete: (franchiseId: string): Promise<{ message: string; id: string }> =>
+    api.delete(`/franchises/${franchiseId}`).then((r) => r.data),
+  getCredentials: (franchiseId: string): Promise<{ admin_username: string; admin_password: string }> =>
+    api.get(`/franchises/${franchiseId}/credentials`).then((r) => r.data),
+  resetAdminPassword: (franchiseId: string, newPassword: string): Promise<{ message: string }> =>
+    api.post(`/franchises/${franchiseId}/reset-admin-password`, { new_password: newPassword }).then((r) => r.data),
+  commissions: (params?: { month?: string; franchise_id?: string; store_id?: string }): Promise<FranchiseCommissionReport> =>
+    api.get<FranchiseCommissionReport>("/admin/franchise-commissions", { params }).then((r) => r.data),
+};
+
+export interface FranchiseDashboardResponse {
+  stats: DashboardStats;
+  analytics: DashboardAnalytics;
+  start_date: string;
+  end_date: string;
+}
+
+export const franchiseAdminApi = {
+  getProfile: (): Promise<Franchise> =>
+    api.get<Franchise>("/franchise-admin/profile").then((r) => r.data),
+  getStores: (): Promise<FranchiseStore[]> =>
+    api.get<FranchiseStore[]>("/franchise-admin/stores").then((r) => r.data),
+  getStore: (storeId: string): Promise<FranchiseStore> =>
+    api.get<FranchiseStore>(`/franchise-admin/stores/${storeId}`).then((r) => r.data),
+  getDashboard: (storeId: string, startDate?: string, endDate?: string): Promise<FranchiseDashboardResponse> =>
+    api
+      .get<FranchiseDashboardResponse>(`/franchise-admin/stores/${storeId}/dashboard`, {
+        params: { start_date: startDate, end_date: endDate },
+      })
+      .then((r) => r.data),
+  getCatalog: (storeId: string, params?: { page?: number; limit?: number; status?: boolean }): Promise<{
+    categories: MenuCategory[];
+    items: MenuItem[];
+    total: number;
+    page: number;
+    limit: number;
+  }> =>
+    api.get(`/franchise-admin/stores/${storeId}/catalog`, { params }).then((r) => r.data),
+  getOrders: (
+    storeId: string,
+    params?: { page?: number; limit?: number; order_type?: "pos" | "app" },
+  ): Promise<PaginatedResponse<FranchiseOrderSummary>> =>
+    api.get<PaginatedResponse<FranchiseOrderSummary>>(`/franchise-admin/stores/${storeId}/orders`, { params }).then((r) => r.data),
+  getOrder: (storeId: string, orderId: string): Promise<Order> =>
+    api.get<Order>(`/franchise-admin/stores/${storeId}/orders/${orderId}`).then((r) => r.data),
+  getGstr1: (storeId: string, startDate: string, endDate: string): Promise<Record<string, unknown>> =>
+    api
+      .get(`/franchise-admin/stores/${storeId}/gst/gstr1`, {
+        params: { start_date: startDate, end_date: endDate },
+      })
+      .then((r) => r.data),
+  getGstr3b: (storeId: string, startDate: string, endDate: string): Promise<Record<string, unknown>> =>
+    api
+      .get(`/franchise-admin/stores/${storeId}/gst/gstr3b`, {
+        params: { start_date: startDate, end_date: endDate },
+      })
+      .then((r) => r.data),
+  getSettlements: (
+    storeId: string,
+    params?: { status?: "pending" | "paid" | "cancelled"; from_date?: string; to_date?: string; limit?: number; skip?: number },
+  ): Promise<SettlementsResponse> =>
+    api.get<SettlementsResponse>(`/franchise-admin/stores/${storeId}/settlements`, { params }).then((r) => r.data),
+  getPages: (storeId: string): Promise<StorePage[]> =>
+    api
+      .get<(Omit<StorePage, "_id"> & { _id?: string; id?: string })[]>(`/franchise-admin/stores/${storeId}/pages`)
+      .then((r) => r.data.map((page) => ({ ...page, _id: page._id ?? page.id ?? "" }))),
+  getStaff: (storeId: string): Promise<StaffUser[]> =>
+    api.get<StaffUser[]>(`/franchise-admin/stores/${storeId}/staff`).then((r) => r.data),
+  getCommissions: (params?: { month?: string; store_id?: string }): Promise<FranchiseCommissionReport> =>
+    api.get<FranchiseCommissionReport>("/franchise-admin/commissions", { params }).then((r) => r.data),
 };
 
 export const menuApi = {
@@ -410,6 +504,8 @@ export const adApi = {
     api.get<Ad[]>("/ads/admin").then((r) => r.data),
   active: (slot?: string): Promise<Ad[]> =>
     api.get<Ad[]>("/ads/active", { params: slot ? { slot } : undefined }).then((r) => r.data),
+  websitePopup: (): Promise<Ad[]> =>
+    api.get<Ad[]>("/ads/website-popup").then((r) => r.data),
   create: (data: CreateAdPayload): Promise<{ id: string; message: string }> =>
     api.post<{ id: string; message: string }>("/ads", data).then((r) => r.data),
   update: (adId: string, data: Partial<CreateAdPayload> & { active?: boolean }): Promise<{ message: string }> =>
@@ -574,7 +670,7 @@ export interface FoodCourtPayouts {
   total: number;
   hall_cut: number;
   counters_pay: number;
-  rows: { store: string; store_name: string; subtotal: number; percent: number; hall_cut: number; counter_gets: number }[];
+  rows: { store: string; store_name: string; store_logo?: string | null; subtotal: number; percent: number; hall_cut: number; counter_gets: number }[];
 }
 export const globalCategoryApi = {
   adminList: (): Promise<GlobalCategory[]> =>

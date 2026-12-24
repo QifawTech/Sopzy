@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff, KeyRound, ChefHat, ShoppingBag, BarChart3 } from "lucide-react";
 import { toast } from "sonner";
-import { authApi, storeApi } from "@/lib/api";
+import { authApi, franchiseAdminApi, storeApi } from "@/lib/api";
 import { rootUrl } from "@/lib/domain";
 import { roleHome } from "@/lib/permissions";
+import { storeAdminHomePath } from "@/lib/storeFeatures";
 import { BrandLogo } from "@/components/shared/BrandLogo";
-import type { UserRole } from "@/types";
+import type { Store, UserRole } from "@/types";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -44,20 +45,45 @@ export default function LoginPage() {
       localStorage.setItem("user_id", profile.id);
       localStorage.setItem("is_store_admin", String(profile.is_store_admin));
       localStorage.setItem("is_super_admin", String(profile.is_super_admin));
+      localStorage.setItem("is_franchise_admin", String(!!profile.is_franchise_admin));
+      if (profile.franchise_id) localStorage.setItem("franchise_id", profile.franchise_id);
       localStorage.setItem("user", JSON.stringify({ email: profile.email, username: profile.username }));
 
       // Prefer the backend-provided role; fall back to deriving it from the legacy booleans.
       const role: UserRole | null =
-        profile.role ?? (profile.is_super_admin ? "super_admin" : profile.is_store_admin ? "store_admin" : null);
+        profile.role ??
+        (profile.is_super_admin
+          ? "super_admin"
+          : profile.is_store_admin
+            ? "store_admin"
+            : profile.is_franchise_admin
+              ? "franchise_admin"
+              : null);
       if (role) {
         localStorage.setItem("user_role", role);
       }
+      if (role === "franchise_admin") {
+        localStorage.removeItem("store");
+        localStorage.removeItem("store_id");
+        localStorage.removeItem("store_name");
+        try {
+          const franchiseProfile = await franchiseAdminApi.getProfile();
+          localStorage.setItem("franchise_name", franchiseProfile.name);
+        } catch {
+          // Sidebar falls back to "Franchise Admin".
+        }
+      } else {
+        localStorage.removeItem("franchise_name");
+        localStorage.removeItem("franchise_id");
+      }
 
+      let storeInfo: Partial<Store> | null = null;
       if (profile.store) {
         if (typeof profile.store === "object") {
           localStorage.setItem("store", JSON.stringify(profile.store));
           localStorage.setItem("store_id", profile.store._id);
           localStorage.setItem("store_name", profile.store.name);
+          storeInfo = profile.store;
         } else {
           localStorage.setItem("store_id", profile.store);
           localStorage.setItem("store", profile.store);
@@ -65,6 +91,7 @@ export default function LoginPage() {
             const storeData = await storeApi.getById(profile.store);
             localStorage.setItem("store", JSON.stringify(storeData));
             localStorage.setItem("store_name", storeData.name);
+            storeInfo = storeData;
           } catch {
             // Store details fetch failed - store_id is still set for API calls
           }
@@ -78,7 +105,7 @@ export default function LoginPage() {
         </div>
       );
 
-      navigate(roleHome(role));
+      navigate(role === "store_admin" ? storeAdminHomePath(storeInfo) : roleHome(role));
     } catch (err) {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
@@ -133,7 +160,7 @@ export default function LoginPage() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-sm font-medium text-heading">Password</label>
-                  <button type="button" onClick={() => toast.info("Feature coming soon")} className="text-xs text-subtle hover:text-heading transition-colors">Forgot password?</button>
+                  <button type="button" onClick={() => toast.info("Forgot password? Contact Sopzy admin to reset your password.")} className="text-xs text-subtle hover:text-heading transition-colors">Forgot password?</button>
                 </div>
                 <div className="relative">
                   <input

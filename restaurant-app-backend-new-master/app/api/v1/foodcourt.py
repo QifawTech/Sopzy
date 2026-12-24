@@ -1214,11 +1214,26 @@ async def hall_payouts(
         for key, entry in by_counter.items():
             add_row(key, entry["name"], entry["subtotal"])
 
+    from beanie import PydanticObjectId
+
+    store_ids = [
+        PydanticObjectId(store_id)
+        for store_id in per_store
+        if PydanticObjectId.is_valid(store_id)
+    ]
+    store_logos: dict[str, str | None] = {}
+    if store_ids:
+        stores = await Store.find({"_id": {"$in": store_ids}}).to_list()
+        store_logos = {str(store.id): store.logo for store in stores}
+    rows = list(per_store.values())
+    for row in rows:
+        row["store_logo"] = store_logos.get(row["store"])
+
     return {
         "bills": len(bills),
         "app_orders": len(app_orders),
         "total": round(total, 2),
         "hall_cut": round(hall_cut, 2),
         "counters_pay": round(total - hall_cut, 2),
-        "rows": list(per_store.values()),
+        "rows": rows,
     }

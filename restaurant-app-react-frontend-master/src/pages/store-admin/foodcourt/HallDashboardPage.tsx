@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Loader2, QrCode, Printer } from "lucide-react";
+import { Loader2, QrCode, Printer, Store as StoreIcon } from "lucide-react";
 import { toast } from "sonner";
 import QRCode from "qrcode";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
@@ -92,7 +92,22 @@ export default function HallDashboardPage() {
           <tbody>
             {(data?.rows ?? []).map((r) => (
               <tr key={r.store} className="border-b border-card-border last:border-0">
-                <td className="px-4 py-3 font-semibold text-heading">{r.store_name}</td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    {r.store_logo ? (
+                      <img
+                        src={r.store_logo}
+                        alt={r.store_name}
+                        className="w-9 h-9 rounded-lg object-cover border border-card-border shrink-0"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 rounded-lg bg-muted-bg flex items-center justify-center shrink-0">
+                        <StoreIcon size={16} className="text-subtle" />
+                      </div>
+                    )}
+                    <span className="font-semibold text-heading">{r.store_name}</span>
+                  </div>
+                </td>
                 <td className="px-4 py-3 text-left">Rs. {r.subtotal}</td>
                 <td className="px-4 py-3 text-left">{r.percent}%</td>
                 <td className="px-4 py-3 text-left text-coral font-bold">Rs. {r.hall_cut}</td>

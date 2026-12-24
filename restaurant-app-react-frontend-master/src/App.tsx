@@ -278,6 +278,81 @@ const appRoutes: RouteObject[] = [
       ]);
       return {
         Component: () => (
+          <ProtectedRoute allowedRoles={["franchise_admin"]} allowSuperAdmin={false}>
+            <AdminLayout />
+          </ProtectedRoute>
+        ),
+      };
+    },
+    children: [
+      {
+        path: "/franchise-admin/dashboard",
+        lazy: () => import("@/pages/franchise-admin/FranchiseDashboardPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/franchise-admin/stores",
+        lazy: () => import("@/pages/franchise-admin/StoresPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/franchise-admin/stores/:storeId",
+        lazy: () => import("@/pages/franchise-admin/FranchiseStoreLayout").then((m) => ({ Component: m.default })),
+        children: [
+          {
+            index: true,
+            lazy: () => import("@/pages/franchise-admin/DashboardPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "catalog",
+            lazy: () => import("@/pages/franchise-admin/CatalogPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "orders",
+            lazy: () => import("@/pages/franchise-admin/OrdersPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "orders/:orderId",
+            lazy: () => import("@/pages/franchise-admin/OrderDetailPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "sopzy-orders",
+            lazy: () => import("@/pages/franchise-admin/SopzyOrdersPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "sopzy-orders/:orderId",
+            lazy: () => import("@/pages/franchise-admin/OrderDetailPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "gst-reports",
+            lazy: () => import("@/pages/franchise-admin/GstReportsPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "settlements",
+            lazy: () => import("@/pages/franchise-admin/SettlementsPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "pages",
+            lazy: () => import("@/pages/franchise-admin/PagesPage").then((m) => ({ Component: m.default })),
+          },
+          {
+            path: "staff",
+            lazy: () => import("@/pages/franchise-admin/StaffPage").then((m) => ({ Component: m.default })),
+          },
+        ],
+      },
+      {
+        path: "/franchise-admin/commissions",
+        lazy: () => import("@/pages/franchise-admin/CommissionsPage").then((m) => ({ Component: m.default })),
+      },
+    ],
+  },
+  {
+    lazy: async () => {
+      const [{ ProtectedRoute }, { AdminLayout }] = await Promise.all([
+        import("@/components/ProtectedRoute"),
+        import("@/components/layout/AdminLayout"),
+      ]);
+      return {
+        Component: () => (
           <ProtectedRoute requiredRole="super_admin">
             <AdminLayout />
           </ProtectedRoute>
@@ -292,6 +367,22 @@ const appRoutes: RouteObject[] = [
       {
         path: "/admin/stores",
         lazy: () => import("@/pages/super-admin/StoresPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/franchises",
+        lazy: () => import("@/pages/super-admin/FranchisesPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/franchise/create",
+        lazy: () => import("@/pages/super-admin/CreateFranchisePage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/franchise/:id",
+        lazy: () => import("@/pages/super-admin/FranchiseDetailPage").then((m) => ({ Component: m.default })),
+      },
+      {
+        path: "/admin/franchise-commissions",
+        lazy: () => import("@/pages/super-admin/FranchiseCommissionsPage").then((m) => ({ Component: m.default })),
       },
       {
         path: "/admin/store/create",

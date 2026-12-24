@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Any
 
 from beanie import PydanticObjectId
 from fastapi import HTTPException
@@ -6,20 +7,29 @@ from cryptography.fernet import Fernet
 
 from app.core.config import Settings
 from app.core.security import get_password_hash
-from app.models.database import PaymentConfig, Store, StoreSubscription, User
+from app.models.database import (
+    Franchise,
+    FranchiseCommissionSlab,
+    PaymentConfig,
+    Store,
+    StoreSubscription,
+    User,
+)
 from app.models.schemas import (
     PaymentConfigCreate,
     PaymentConfigUpdate,
     StoreCreate,
     StoreUpdate,
 )
+from app.services.franchise_service import validate_store_franchise_config
+from app.services.media_service import cleanup_media_url
 from app.services.subscription_service import create_subscription
 from app.utils.qr_code import generate_qr_code, generate_store_id
 
 
 async def validate_store_uniqueness(
     name: str,
-    email: str,
+    email: str | None,
     admin_username: str,
     store_id: str,
 ) -> None:
@@ -28,7 +38,7 @@ async def validate_store_uniqueness(
             status_code=400,
             detail="A store with the same name already exists.",
         )
-    if await Store.find_one(Store.email == email):
+    if email and await Store.find_one(Store.email == email):
         raise HTTPException(
             status_code=400,
             detail="A store with the same email already exists.",
@@ -50,8 +60,31 @@ async def create_store(
     frontend_url: str,
     plan_slug: str = "basic",
     billing_cycle: str = "monthly",
+    *,
+    allow_franchise: bool = True,
 ) -> tuple[Store, User, StoreSubscription]:
+    if not allow_franchise and (
+        store_data.franchise_id
+        or store_data.franchise_commission_type
+        or store_data.franchise_commission_percent is not None
+        or store_data.franchise_commission_slabs
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only super admin can assign a franchise or commission settings",
+        )
+    franchise_oid, commission_type, commission_percent, commission_slabs = (
+        await validate_store_franchise_config(
+            store_data.franchise_id if allow_franchise else None,
+            store_data.franchise_commission_type if allow_franchise else None,
+            store_data.franchise_commission_percent if allow_franchise else None,
+            store_data.franchise_commission_slabs if allow_franchise else None,
+        )
+    )
     store_id = generate_store_id(store_data.name)
+    store_data.email = (store_data.email or "").strip() or None
+    store_data.gstin = (store_data.gstin or "").strip() or None
+    store_data.fssai_number = (store_data.fssai_number or "").strip() or None
 
     await validate_store_uniqueness(
         name=store_data.name,
@@ -75,6 +108,9 @@ async def create_store(
             store_data.gstin = join_hall.gstin
         if not store_data.fssai_number:
             store_data.fssai_number = join_hall.fssai_number or ""
+        store_data.email = (store_data.email or "").strip() or None
+        store_data.gstin = (store_data.gstin or "").strip() or None
+        store_data.fssai_number = (store_data.fssai_number or "").strip() or None
     hashed_password = get_password_hash(store_data.admin_password)
     now = datetime.now(UTC)
 
@@ -98,6 +134,10 @@ async def create_store(
         pos_enabled=store_data.pos_enabled,
         lat=store_data.lat,
         lng=store_data.lng,
+        franchise_id=franchise_oid,
+        franchise_commission_type=commission_type,
+        franchise_commission_percent=commission_percent,
+        franchise_commission_slabs=commission_slabs,
         created_at=now,
         updated_at=now,
     )
@@ -123,7 +163,7 @@ async def create_store(
 
     admin_user = User(
         username=store_data.admin_username,
-        email=store_data.email,
+        email=store_data.email or f"{store_id or 'store'}@store.internal",
         password_hash=hashed_password,
         is_store_admin=True,
         is_super_admin=False,
@@ -141,11 +181,28 @@ async def create_store(
     return store, admin_user, subscription
 
 
-async def get_stores(limit: int = 100, skip: int = 0) -> tuple[list[Store], int]:
-    query = Store.find()
-    total = await query.count()
-    items = await query.skip(skip).limit(limit).to_list()
-    return items, total
+async def get_stores(
+    limit: int = 100, skip: int = 0, search: str | None = None
+) -> tuple[list[Store], int]:
+    wanted = (search or "").strip().lower()
+    if not wanted:
+        query = Store.find()
+        total = await query.count()
+        items = await query.skip(skip).limit(limit).to_list()
+        return items, total
+
+    stores = await Store.find_all().to_list()
+    franchises = await Franchise.find_all().to_list()
+    franchise_names = {franchise.id: (franchise.name or "").lower() for franchise in franchises}
+    matched = [
+        store
+        for store in stores
+        if wanted in (store.name or "").lower()
+        or wanted in (store.store_id or "").lower()
+        or wanted in (store.phone or "").lower()
+        or wanted in franchise_names.get(store.franchise_id, "")
+    ]
+    return matched[skip : skip + limit], len(matched)
 
 
 async def get_store(store_id: str) -> Store:
@@ -163,30 +220,131 @@ async def get_store(store_id: str) -> Store:
     return store
 
 
-async def update_store(store_id: str, item: Store) -> Store:
+_SUPER_ADMIN_ONLY_FIELDS = (
+    "gstin",
+    "fssai_number",
+    "gst_reports_enabled",
+    "settlements_enabled",
+    "sopzy_orders_enabled",
+    "pages_enabled",
+    "franchise_id",
+    "franchise_commission_type",
+    "franchise_commission_percent",
+    "franchise_commission_slabs",
+)
+
+
+def _comparable(value: Any) -> Any:
+    if hasattr(value, "model_dump"):
+        return value.model_dump()
+    if isinstance(value, list):
+        return [_comparable(v) for v in value]
+    return value
+
+
+def _guard_tax_ids(
+    existing_store: Store, update_data: dict[str, Any], allow_tax_ids: bool
+) -> None:
+    if allow_tax_ids:
+        return
+    for key in _SUPER_ADMIN_ONLY_FIELDS:
+        if key not in update_data:
+            continue
+        new_value = update_data[key]
+        old_value = getattr(existing_store, key)
+        if key in ("gstin", "fssai_number"):
+            new_value = new_value or None
+            old_value = old_value or None
+        if key == "franchise_id":
+            new_value = str(new_value) if new_value else None
+            old_value = str(old_value) if old_value else None
+        if _comparable(new_value) != _comparable(old_value):
+            raise HTTPException(
+                status_code=403,
+                detail="Only super admin can edit GSTIN, FSSAI number, sidebar visibility, or franchise settings.",
+            )
+
+
+async def update_store(
+    store_id: str, item: Store, *, allow_tax_ids: bool = True
+) -> Store:
     existing_store = await Store.find_one(Store.id == PydanticObjectId(store_id))
     if not existing_store:
         raise HTTPException(status_code=404, detail="Store not found")
 
+    old_logo = existing_store.logo
     if item.admin_password:
         item.admin_password = get_password_hash(item.admin_password)
 
     update_data = item.model_dump(exclude_unset=True, exclude={"id"})
+    _guard_tax_ids(existing_store, update_data, allow_tax_ids)
     for key, value in update_data.items():
         setattr(existing_store, key, value)
     await existing_store.save()
+    if old_logo != existing_store.logo:
+        await cleanup_media_url(old_logo)
 
     return existing_store
 
 
-async def patch_store(store_id: str, updates: StoreUpdate) -> Store:
+async def patch_store(
+    store_id: str, updates: StoreUpdate, *, allow_tax_ids: bool = True
+) -> Store:
     existing_store = await Store.find_one(Store.id == PydanticObjectId(store_id))
     if not existing_store:
         raise HTTPException(status_code=404, detail="Store not found")
 
+    old_logo = existing_store.logo
+    raw_updates = updates.model_dump(exclude_unset=True)
     update_data = updates.model_dump(exclude_unset=True, exclude_none=True)
+    if "franchise_id" in raw_updates:
+        update_data["franchise_id"] = raw_updates["franchise_id"]
     if not update_data:
         raise HTTPException(status_code=400, detail="No valid fields to update")
+
+    _guard_tax_ids(existing_store, update_data, allow_tax_ids)
+
+    franchise_keys = {
+        "franchise_id",
+        "franchise_commission_type",
+        "franchise_commission_percent",
+        "franchise_commission_slabs",
+    }
+    if franchise_keys & set(update_data.keys()):
+        raw_franchise_id = update_data.get(
+            "franchise_id", existing_store.franchise_id
+        )
+        if raw_franchise_id in (None, ""):
+            update_data["franchise_id"] = None
+            update_data["franchise_commission_type"] = None
+            update_data["franchise_commission_percent"] = 0.0
+            update_data["franchise_commission_slabs"] = []
+        else:
+            raw_type = update_data.get(
+                "franchise_commission_type",
+                existing_store.franchise_commission_type,
+            )
+            raw_percent = update_data.get(
+                "franchise_commission_percent",
+                existing_store.franchise_commission_percent,
+            )
+            raw_slabs = update_data.get(
+                "franchise_commission_slabs",
+                existing_store.franchise_commission_slabs or [],
+            )
+            normalized_slabs = [
+                s
+                if isinstance(s, FranchiseCommissionSlab)
+                else FranchiseCommissionSlab(**s)
+                for s in raw_slabs
+            ]
+            fid, ctype, pct, slabs = await validate_store_franchise_config(
+                str(raw_franchise_id), raw_type, raw_percent, normalized_slabs
+            )
+            update_data["franchise_id"] = fid
+            update_data["franchise_commission_type"] = ctype
+            update_data["franchise_commission_percent"] = pct
+            update_data["franchise_commission_slabs"] = slabs
 
     if update_data.get("admin_password"):
         update_data["admin_password"] = get_password_hash(update_data["admin_password"])
@@ -194,6 +352,8 @@ async def patch_store(store_id: str, updates: StoreUpdate) -> Store:
     for key, value in update_data.items():
         setattr(existing_store, key, value)
     await existing_store.save()
+    if old_logo != existing_store.logo:
+        await cleanup_media_url(old_logo)
 
     return existing_store
 
@@ -251,6 +411,31 @@ async def update_payment_config(
     return existing
 
 
+async def reset_store_admin_password(store_id: str, new_password: str) -> dict[str, str]:
+    store = await get_store(store_id)
+    admin_users = await User.find(
+        User.store == store.id, User.is_store_admin == True  # noqa: E712
+    ).to_list()
+    if not admin_users:
+        raise HTTPException(status_code=404, detail="Store admin user not found")
+
+    hashed = get_password_hash(new_password)
+    now = datetime.now(UTC)
+    for admin in admin_users:
+        admin.password_hash = hashed
+        admin.refresh_token_hash = None
+        admin.refresh_token_expires = None
+        admin.updated_at = now
+        await admin.save()
+
+    settings = Settings()
+    fernet = Fernet(settings.fernet_key.encode())
+    store.admin_password = fernet.encrypt(new_password.encode()).decode()
+    store.updated_at = now
+    await store.save()
+    return {"message": "Store admin password reset successfully"}
+
+
 async def get_store_credentials(store_id: str) -> dict[str, str]:
     store = await get_store(store_id)
     settings = Settings()
@@ -268,6 +453,12 @@ async def get_store_credentials(store_id: str) -> dict[str, str]:
 async def delete_store(store_id: str) -> dict[str, str]:
     store = await get_store(store_id)
     store_oid = store.id
+    users_to_delete = await User.find(User.store == store_oid).to_list()
+    media_urls = {user.profile_image for user in users_to_delete if user.profile_image}
+    if store.logo:
+        media_urls.add(store.logo)
     await store.delete()
     await User.find(User.store == store_oid).delete()
+    for media_url in media_urls:
+        await cleanup_media_url(media_url)
     return {"message": "Store and associated admin user deleted", "id": str(store_oid)}

@@ -4,11 +4,12 @@ import type { UserRole } from "@/types";
 export const ROLE_PERMISSIONS: Record<UserRole, readonly string[]> = {
   super_admin: ["*"],
   store_admin: ["*"],
+  franchise_admin: ["franchise.view"],
   captain: ["pos.create_order", "order.view_status"],
   kot: ["order.accept", "order.reject", "order.prepare", "order.ready"],
 };
 
-const ROLES: readonly UserRole[] = ["super_admin", "store_admin", "captain", "kot"];
+const ROLES: readonly UserRole[] = ["super_admin", "store_admin", "franchise_admin", "captain", "kot"];
 
 export function getRole(): UserRole | null {
   const stored = localStorage.getItem("user_role");
@@ -29,6 +30,8 @@ export function roleHome(role: UserRole | null): string {
       return "/admin/dashboard";
     case "store_admin":
       return "/store-admin/dashboard";
+    case "franchise_admin":
+      return "/franchise-admin/dashboard";
     case "captain":
       return "/restaurant/pos";
     case "kot":

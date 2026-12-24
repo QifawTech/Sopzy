@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { SidebarContext } from "./SidebarContext";
 import { useOrderPrinter } from "@/hooks/useOrderPrinter";
+import { storeApi } from "@/lib/api";
+import { featureKeyForPath, readStoredFeatureFlags, storeFeatureFlags } from "@/lib/storeFeatures";
+import type { StoreFeatureKey } from "@/lib/storeFeatures";
 import { cn } from "@/lib/utils";
 
 function useIsMobile(): boolean {
@@ -19,6 +22,24 @@ export function AdminLayout() {
   const isMobile = useIsMobile();
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1024);
   useOrderPrinter();
+
+  const location = useLocation();
+  const isStoreAdmin = localStorage.getItem("is_store_admin") === "true";
+  const isSuperAdmin = localStorage.getItem("is_super_admin") === "true";
+  const storeId = localStorage.getItem("store_id") || "";
+  const [featureFlags, setFeatureFlags] = useState<Record<StoreFeatureKey, boolean>>(() => readStoredFeatureFlags());
+
+  useEffect(() => {
+    if (!isStoreAdmin || isSuperAdmin || !storeId) return;
+    storeApi.getById(storeId)
+      .then((s) => setFeatureFlags(storeFeatureFlags(s)))
+      .catch(() => {});
+  }, [isStoreAdmin, isSuperAdmin, storeId]);
+
+  const featureKey = isStoreAdmin && !isSuperAdmin ? featureKeyForPath(location.pathname) : null;
+  if (featureKey && !featureFlags[featureKey]) {
+    return <Navigate to="/store-admin/dashboard" replace />;
+  }
 
   return (
     <SidebarContext.Provider value={{ collapsed, toggle: () => setCollapsed((p) => !p) }}>

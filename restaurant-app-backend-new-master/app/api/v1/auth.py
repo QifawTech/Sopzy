@@ -42,8 +42,10 @@ def _user_to_response(user: User) -> UserResponse:
         is_verified=user.is_verified,
         is_store_admin=user.is_store_admin,
         is_super_admin=user.is_super_admin,
+        is_franchise_admin=user.is_franchise_admin,
         role=resolve_role(user.role, user.is_super_admin, user.is_store_admin),
         store=str(user.store) if user.store else None,
+        franchise_id=str(user.franchise_id) if user.franchise_id else None,
         profile_image=user.profile_image,
         created_at=user.created_at,
     )

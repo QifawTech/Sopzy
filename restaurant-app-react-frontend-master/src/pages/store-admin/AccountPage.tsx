@@ -42,7 +42,7 @@ import type { ConnectionMode } from "@/lib/printer";
 import { buildEscPosReceipt, buildHtmlReceipt } from "@/lib/receipt";
 import type { Store, PaymentConfigUpdate, StoreSubscriptionResponse } from "@/types";
 
-const EDITABLE_KEYS = new Set(["name", "phone", "gstin", "address"]);
+const EDITABLE_KEYS = new Set(["name", "phone", "address"]);
 
 const CHARGE_STORE_TYPES = new Set([
   "theatre",
@@ -496,8 +496,9 @@ export default function AccountPage() {
                 <label className="text-sm font-medium text-heading mb-1.5 block">Email Address</label>
                 <input
                   type="email"
-                  value={store.email}
+                  value={store.email ?? ""}
                   disabled
+                  placeholder="Not set"
                   className="w-full px-3 py-2.5 text-sm rounded-lg border border-card-border bg-muted-bg text-subtle"
                 />
                 <p className="text-xs text-subtle mt-1">Email cannot be changed</p>
@@ -528,11 +529,24 @@ export default function AccountPage() {
                 <label className="text-sm font-medium text-heading mb-1.5 block">GSTIN</label>
                 <input
                   type="text"
-                  value={String(editData.gstin || "")}
-                  onChange={(e) => setEditData((p) => ({ ...p, gstin: e.target.value }))}
-                  placeholder="Enter GSTIN"
-                  className="w-full px-3 py-2.5 text-sm rounded-lg border border-card-border text-heading"
+                  value={store.gstin ?? ""}
+                  disabled
+                  placeholder="Not set"
+                  className="w-full px-3 py-2.5 text-sm rounded-lg border border-card-border bg-muted-bg text-subtle"
                 />
+                <p className="text-xs text-subtle mt-1">Only super admin can change GSTIN</p>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium text-heading mb-1.5 block">FSSAI Number</label>
+                <input
+                  type="text"
+                  value={store.fssai_number ?? ""}
+                  disabled
+                  placeholder="Not set"
+                  className="w-full px-3 py-2.5 text-sm rounded-lg border border-card-border bg-muted-bg text-subtle"
+                />
+                <p className="text-xs text-subtle mt-1">Only super admin can change FSSAI number</p>
               </div>
 
               <div className="md:col-span-2">

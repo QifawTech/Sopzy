@@ -9,8 +9,9 @@ from app.api.dependencies import (
     get_current_super_admin,
 )
 from app.core.config import get_settings
-from app.models.database import Store, User
+from app.models.database import Franchise, Store, User
 from app.models.schemas import (
+    AdminPasswordReset,
     LocalFileImport,
     PaginatedResponse,
     PaymentConfigCreate,
@@ -27,6 +28,7 @@ from app.services.store_service import (
     get_store_credentials,
     get_stores,
     patch_store,
+    reset_store_admin_password,
     update_payment_config,
     update_store,
 )
@@ -48,10 +50,13 @@ def _get_frontend_url(request: Request) -> str:
 async def list_stores(
     page: int = Query(1, ge=1),
     limit: int = Query(10, ge=1, le=100),
+    search: str | None = Query(None),
     _current_user: User = Depends(get_current_super_admin),
 ) -> PaginatedResponse[dict[str, Any]]:
     skip = (page - 1) * limit
-    stores, total = await get_stores(limit=limit, skip=skip)
+    stores, total = await get_stores(limit=limit, skip=skip, search=search)
+    franchises = await Franchise.find_all().to_list()
+    franchise_names = {str(f.id): f.name for f in franchises}
     return PaginatedResponse(
         items=[
             {
@@ -63,6 +68,20 @@ async def list_stores(
                 "phone": store.phone,
                 "status": store.status,
                 "fssai_number": store.fssai_number,
+                "gst_reports_enabled": store.gst_reports_enabled,
+                "settlements_enabled": store.settlements_enabled,
+                "sopzy_orders_enabled": store.sopzy_orders_enabled,
+                "pages_enabled": store.pages_enabled,
+                "franchise_id": str(store.franchise_id) if store.franchise_id else None,
+                "franchise_name": franchise_names.get(str(store.franchise_id))
+                if store.franchise_id
+                else None,
+                "franchise_commission_type": store.franchise_commission_type,
+                "franchise_commission_percent": store.franchise_commission_percent,
+                "franchise_commission_slabs": [
+                    s.model_dump() if hasattr(s, "model_dump") else s
+                    for s in (store.franchise_commission_slabs or [])
+                ],
             }
             for store in stores
         ],
@@ -108,6 +127,10 @@ async def get_store_public(store_id: str) -> dict[str, Any]:
         "food_court_id": str(store.food_court_id) if store.food_court_id else None,
         "revenue_percent": store.revenue_percent,
         "approval": store.approval,
+        "gst_reports_enabled": store.gst_reports_enabled,
+        "settlements_enabled": store.settlements_enabled,
+        "sopzy_orders_enabled": store.sopzy_orders_enabled,
+        "pages_enabled": store.pages_enabled,
     }
 
 
@@ -135,6 +158,15 @@ async def get_store_credentials_endpoint(
     return await get_store_credentials(store_id)
 
 
+@router.post("/super-admin/store/{store_id}/reset-admin-password")
+async def reset_store_admin_password_endpoint(
+    store_id: str,
+    payload: AdminPasswordReset,
+    _current_user: User = Depends(get_current_super_admin),
+) -> dict[str, str]:
+    return await reset_store_admin_password(store_id, payload.new_password)
+
+
 @router.post("/store/register")
 async def register_store(
     item: StoreCreate,
@@ -146,6 +178,7 @@ async def register_store(
         frontend_url,
         plan_slug=item.subscription.plan_slug,
         billing_cycle=item.subscription.billing_cycle,
+        allow_franchise=False,
     )
     return {
         "id": str(store.id),
@@ -178,7 +211,7 @@ async def update_store_endpoint(
     item: Store,
     _current_user: User = Depends(get_current_store_admin),
 ) -> dict[str, str]:
-    await update_store(store_id, item)
+    await update_store(store_id, item, allow_tax_ids=False)
     return {
         "message": "Store details updated successfully",
         "store_id": store_id,
@@ -227,7 +260,7 @@ async def patch_store_endpoint(
     updates: StoreUpdate,
     _current_user: User = Depends(get_current_store_admin),
 ) -> dict[str, Any]:
-    await patch_store(store_id, updates)
+    await patch_store(store_id, updates, allow_tax_ids=False)
     update_data = updates.model_dump(exclude_unset=True, exclude_none=True)
     return {
         "message": "Store updated successfully",
@@ -309,15 +342,31 @@ async def get_store_subscription_endpoint(
     }
 
 
+def _require_menu_import_access(store: Store, user: User) -> None:
+    if user.is_super_admin:
+        return
+    if not user.is_store_admin or user.store != store.id:
+        raise HTTPException(status_code=403, detail="Store admin access required")
+
+
+async def _get_store_or_404(store_id: str) -> Store:
+    try:
+        store = await Store.find_one(Store.id == PydanticObjectId(store_id))
+    except Exception:
+        store = None
+    if not store:
+        raise HTTPException(status_code=404, detail="Store not found")
+    return store
+
+
 @router.post("/store/{store_id}/import-menu-file")
 async def import_menu_uploaded_file(
     store_id: str,
     file: UploadFile = File(...),
-    _current_user: User = Depends(get_current_store_admin),
+    _current_user: User = Depends(get_current_active_user),
 ) -> dict[str, Any]:
-    store = await Store.find_one(Store.id == PydanticObjectId(store_id))
-    if not store:
-        raise HTTPException(status_code=404, detail="Store not found")
+    store = await _get_store_or_404(store_id)
+    _require_menu_import_access(store, _current_user)
 
     result = await import_menu_from_file(store_id, file)
     return {
@@ -331,11 +380,10 @@ async def import_menu_uploaded_file(
 async def import_menu_local_file(
     store_id: str,
     file_data: LocalFileImport,
-    _current_user: User = Depends(get_current_store_admin),
+    _current_user: User = Depends(get_current_active_user),
 ) -> dict[str, Any]:
-    store = await Store.find_one(Store.id == PydanticObjectId(store_id))
-    if not store:
-        raise HTTPException(status_code=404, detail="Store not found")
+    store = await _get_store_or_404(store_id)
+    _require_menu_import_access(store, _current_user)
 
     result = await import_menu_from_local_path(store_id, file_data.file_path)
     return {

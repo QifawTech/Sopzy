@@ -41,20 +41,34 @@ with scripts. Read this whole file before doing anything.
 - Never hand-edit any `.env`. Dev scripts write localhost values; deploy scripts
   force production values. Never `npm run build` by hand for production.
 
-## Production (AWS account 359238618631, region ap-south-2)
+## Production (AWS account 053672718028, region ap-south-2)
 
-- Frontend: `https://www.sopzy.in` ← S3 `restaurant-app-frontend-new/` + CloudFront
-  `E2IKTKE55IIYPW` (invalidation takes 5–10 min to propagate — not a failure).
-- Backend: `https://api.sopzy.in/` ← ECS cluster `restaurant-app-cluster`,
-  service `restaurant-app-task-service-1`, task family `restaurant-app-task`,
-  ECR repo `restaurant-app-backend`.
-- Backend prod env (Mongo Atlas URI, JWT secret, etc.) lives in the **ECS task
-  definition**, not in any file. Local `.env` is gitignored and never shipped
-  (Docker image copies only `app/`).
-- Deploy flow: zip source → S3 `restaurant-app-build-artifacts-359238618631/build.zip`
-  (CodeBuild's source) → CodeBuild project `restaurant-app-backend-build` with
-  deterministic `IMAGE_TAG` override → verify tag in ECR → new task revision →
-  rolling deploy → API health check.
+- Company AWS team user `Asmi_aws1` manages the account; our user is
+  `Rasheed_aws1` (admin via `aws_engineers` group). Old account 359238618631 is
+  empty — do not use it.
+- Frontend: `https://www.sopzy.in` = **AWS Amplify Hosting** app `restaurant-app-frontend`
+  (appId `d2t455m585li5s`, branch `main`, region `ap-south-1`). Domain `www.sopzy.in`
+  → Amplify-managed CloudFront `d1p4io3fv3ygop.cloudfront.net` (not listed in the
+  CloudFront API — that's normal). Deploy = `deploy-frontend.ps1` builds locally,
+  zips `dist/`, uploads via `aws amplify create-deployment` + `start-deployment`.
+  Legacy S3 bucket `restaurant-app-frontend-new-053672718028` is unused.
+- Backend: `https://api.sopzy.in/` ← ALB `restaurant-app-alb` → ECS cluster
+  `restaurant-app-cluster`, service `restaurant-app-task-service-1`, task family
+  `restaurant-app-backend`, container `restaurant-app-container:8080`, ECR repo
+  `restaurant-app-backend` (`053672718028.dkr.ecr.ap-south-2.amazonaws.com`).
+  Cert `*.sopzy.in` in ACM ap-south-2. Log group `/ecs/restaurant-app-backend`.
+- Backend prod env (Mongo Atlas URI, JWT secret, `MENU_IMAGES_BUCKET`, PhonePe, voice
+  token, etc.) lives in the **ECS task definition**, not in any file. Local `.env`
+  is gitignored and never shipped (Docker image copies only `app/`).
+- Images bucket: `restaurant-app-menu-files-053672718028` (public-read via bucket
+  policy; task role `restaurant-app-task-role` → policy `restaurant-app-s3-access`).
+  Old bucket name `restaurant-app-menu-files` no longer exists (name taken globally,
+  cannot recreate). DB URLs were rewritten to the suffixed bucket on 2026-12-21.
+- Deploy flow (no CodeBuild project exists in this account): `deploy-backend.ps1`
+  builds Docker locally → `aws ecr get-login-password` → `docker push` tag+latest →
+  verify tag in ECR → register task def from current revision with exact tag →
+  update ECS service → wait rollout → API health check. Docker must be running.
+  Both deploy scripts verify `aws sts get-caller-identity` account is `053672718028`.
 
 ## Paid-for lessons (do not regress)
 
@@ -65,8 +79,10 @@ with scripts. Read this whole file before doing anything.
    `buildspec.yml` commands — both caused `YAML_FILE_ERROR` failed builds. Keep
    commands to `echo/cd/test -f`-free simple forms; `if [ ... ]; then ...; fi`
    without `!` is OK (used for IMAGE_TAG fallback).
-3. **Deterministic image tag.** The tag is generated in `deploy-backend.ps1` and
-   passed via `--environment-variables-override`. Never guess "latest tag" from ECR.
+3. **Deterministic image tag.** The tag is generated in `deploy-backend.ps1`, used for
+   the local Docker build/push, and written into the task definition. Never guess
+   "latest tag" from ECR. CodeBuild is retired in the new account (buildspec.yml is
+   kept updated in case the AWS team recreates the project).
 4. **Cash accounting.** `cash_amount` stores TENDERED cash (includes change).
    Dashboard cash leg must use `order_total` for pure-cash orders
    (see `dashboard_service.py` cash pipeline). UPI leg uses `upi_amount`.

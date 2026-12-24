@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Upload, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { toast } from "sonner";
@@ -7,11 +7,24 @@ import { handleImageUpload } from "@/lib/upload";
 import { storeApi } from "@/lib/api";
 import { usePlans } from "@/lib/queries";
 import { StorePinMap } from "@/components/super-admin/stores/StorePinMap";
+import { CommissionFields } from "@/components/franchises/CommissionFields";
+import {
+  EMPTY_COMMISSION_VALUE,
+  commissionPayload,
+  validateCommissionValue,
+  type CommissionValue,
+} from "@/components/franchises/commission";
 import type { StoreType } from "@/types";
 
 export default function CreateStorePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const presetFranchiseId = searchParams.get("franchise_id") ?? "";
   const [name, setName] = useState("");
+  const [commission, setCommission] = useState<CommissionValue>({
+    ...EMPTY_COMMISSION_VALUE,
+    franchise_id: presetFranchiseId,
+  });
   const [type, setType] = useState<StoreType>("restaurant");
   const [posEnabled, setPosEnabled] = useState(true);
   const [email, setEmail] = useState("");
@@ -41,20 +54,36 @@ export default function CreateStorePage() {
 
   const handleSubmit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
-    if (!name || !email || !phone || !address || !adminUsername || !adminPassword || !fssaiNumber) {
+    if (!name || !phone || !address || !adminUsername || !adminPassword) {
       toast.error("Please fill all required fields");
+      return;
+    }
+    if (adminPassword.length < 8) {
+      toast.error("Password must be at least 8 characters");
+      return;
+    }
+    const commissionError = validateCommissionValue(commission);
+    if (commissionError) {
+      toast.error(commissionError);
       return;
     }
     setIsLoading(true);
     try {
-      const store = await storeApi.create({ name, type, email, phone, gstin, fssai_number: fssaiNumber, address, admin_username: adminUsername, admin_password: adminPassword, pos_enabled: posEnabled, logo: logoBase64 || undefined, lat: shopLat, lng: shopLng, subscription: { plan_slug: planSlug, billing_cycle: billingCycle } });
+      const store = await storeApi.create({ name, type, email, phone, gstin, fssai_number: fssaiNumber, address, admin_username: adminUsername, admin_password: adminPassword, pos_enabled: posEnabled, logo: logoBase64 || undefined, lat: shopLat, lng: shopLng, subscription: { plan_slug: planSlug, billing_cycle: billingCycle }, ...commissionPayload(commission) });
       if (menuFile) {
-        await storeApi.importMenuFile(store.id, menuFile);
+        try {
+          const imported = await storeApi.importMenuFile(store.id, menuFile);
+          toast.success(`Store created. ${imported.results.items_imported} menu items imported`);
+        } catch {
+          toast.error("Store created, but the menu file could not be imported. You can import it later from Menu Items.");
+        }
+      } else {
+        toast.success("Store created successfully");
       }
-      toast.success("Store created successfully");
       navigate("/admin/stores");
-    } catch {
-      toast.error("Failed to create store");
+    } catch (err) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      toast.error(typeof msg === "string" ? msg : "Failed to create store");
     } finally {
       setIsLoading(false);
     }
@@ -76,6 +105,7 @@ export default function CreateStorePage() {
               <option value="tea_shop">Tea Shop</option>
               <option value="cafe">Cafe</option>
               <option value="theatre">Theatre</option>
+              <option value="food_court">Food Court</option>
             </select>
           </div>
           <div className="flex items-center gap-2 md:col-span-2">
@@ -83,8 +113,8 @@ export default function CreateStorePage() {
             <label htmlFor="create-store-pos" className="text-sm text-heading">POS enabled (uncheck for food-app-only store)</label>
           </div>
           <div>
-            <label className="block text-sm font-medium text-heading mb-1.5">Email *</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-3 py-2.5 text-sm" />
+            <label className="block text-sm font-medium text-heading mb-1.5">Email</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Optional" className="w-full px-3 py-2.5 text-sm" />
           </div>
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Phone *</label>
@@ -92,11 +122,11 @@ export default function CreateStorePage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">GSTIN</label>
-            <input type="text" value={gstin} onChange={(e) => setGstin(e.target.value)} className="w-full px-3 py-2.5 text-sm" />
+            <input type="text" value={gstin} onChange={(e) => setGstin(e.target.value)} placeholder="Optional" maxLength={15} className="w-full px-3 py-2.5 text-sm" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-heading mb-1.5">FSSAI Number *</label>
-            <input type="text" value={fssaiNumber} onChange={(e) => setFssaiNumber(e.target.value)} placeholder="14-digit FSSAI license" className="w-full px-3 py-2.5 text-sm" />
+            <label className="block text-sm font-medium text-heading mb-1.5">FSSAI Number</label>
+            <input type="text" value={fssaiNumber} onChange={(e) => setFssaiNumber(e.target.value)} placeholder="14-digit FSSAI license (optional)" maxLength={14} className="w-full px-3 py-2.5 text-sm" />
           </div>
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Plan</label>
@@ -115,6 +145,7 @@ export default function CreateStorePage() {
             </select>
           </div>
         </div>
+        <CommissionFields value={commission} onChange={setCommission} />
         <div>
           <label className="block text-sm font-medium text-heading mb-1.5">Address *</label>
           <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} className="w-full px-3 py-2.5 text-sm" />
@@ -131,7 +162,7 @@ export default function CreateStorePage() {
           <div>
             <label className="block text-sm font-medium text-heading mb-1.5">Admin Password *</label>
             <div className="relative">
-              <input type={showPassword ? "text" : "password"} value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} className="w-full px-3 py-2.5 text-sm pr-10" />
+              <input type={showPassword ? "text" : "password"} value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="Min 8 characters" minLength={8} className="w-full px-3 py-2.5 text-sm pr-10" />
               <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-subtle">
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>

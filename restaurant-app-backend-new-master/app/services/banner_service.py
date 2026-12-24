@@ -5,6 +5,7 @@ from fastapi import HTTPException
 
 from app.models.database import Banner, MenuItem, Store, User
 from app.models.schemas import BannerCreate, BannerUpdate
+from app.services.media_service import cleanup_media_url
 from app.utils.images import reject_inline_image
 
 
@@ -136,6 +137,7 @@ async def patch_banner(banner_id: str, updates: BannerUpdate, user: User) -> Ban
         if not user.is_store_admin or not user.store or banner.store != user.store:
             raise HTTPException(status_code=403, detail="Not authorized for this banner")
 
+    old_image = banner.image
     update_data = updates.model_dump(exclude_unset=True, exclude_none=True)
     if not update_data:
         raise HTTPException(status_code=400, detail="No valid fields to update")
@@ -150,6 +152,8 @@ async def patch_banner(banner_id: str, updates: BannerUpdate, user: User) -> Ban
         setattr(banner, key, value)
     banner.updated_at = datetime.now(UTC)
     await banner.save()
+    if old_image != banner.image:
+        await cleanup_media_url(old_image)
     return banner
 
 
@@ -163,7 +167,9 @@ async def delete_banner(banner_id: str, user: User) -> None:
     if not _is_super(user):
         if not user.is_store_admin or not user.store or banner.store != user.store:
             raise HTTPException(status_code=403, detail="Not authorized for this banner")
+    image = banner.image
     await banner.delete()
+    await cleanup_media_url(image)
 
 
 async def to_public_dict(banner: Banner) -> dict[str, object]:

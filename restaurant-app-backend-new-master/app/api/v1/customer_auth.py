@@ -39,6 +39,7 @@ from app.models.schemas import (
     UserResponse,
 )
 from app.services import places_service
+from app.services.media_service import cleanup_media_url
 from app.services.order_service import create_customer_order
 from app.services.referral_service import (
     create_referral,
@@ -1477,6 +1478,7 @@ async def update_customer_me(
     data: CustomerProfileUpdate,
     current_user: User = Depends(require_roles("customer")),
 ) -> UserResponse:
+    old_profile_image = current_user.profile_image
     if data.name is not None:
         current_user.name = data.name
     if data.phone is not None:
@@ -1485,6 +1487,8 @@ async def update_customer_me(
         current_user.profile_image = data.profile_image or None
     current_user.updated_at = datetime.now(UTC)
     await current_user.save()
+    if old_profile_image != current_user.profile_image:
+        await cleanup_media_url(old_profile_image)
     return _user_to_response(current_user)
 
 

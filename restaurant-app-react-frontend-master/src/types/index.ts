@@ -61,6 +61,148 @@ export interface PaginatedResponse<T> {
   limit: number;
 }
 
+// Franchise / commission types
+export type FranchiseCommissionType = "fixed" | "slab";
+
+export interface FranchiseCommissionSlab {
+  min_amount: number;
+  max_amount: number | null;
+  percent: number;
+}
+
+export interface Franchise {
+  id: string;
+  name: string;
+  owner_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  logo?: string | null;
+  status: boolean;
+  admin_username: string;
+  store_count?: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface FranchiseStore {
+  id: string;
+  _id: string;
+  name: string;
+  store_id: string;
+  logo?: string | null;
+  type: StoreType;
+  email?: string | null;
+  phone?: string | null;
+  address: string;
+  status: boolean;
+  gstin?: string | null;
+  fssai_number?: string | null;
+  pos_enabled?: boolean;
+  gst_reports_enabled?: boolean;
+  settlements_enabled?: boolean;
+  sopzy_orders_enabled?: boolean;
+  pages_enabled?: boolean;
+  franchise_id?: string | null;
+  franchise_name?: string | null;
+  franchise_commission_type?: FranchiseCommissionType | null;
+  franchise_commission_percent?: number;
+  franchise_commission_slabs?: FranchiseCommissionSlab[];
+  created_at?: string | null;
+}
+
+export interface FranchiseDetail extends Franchise {
+  stores: FranchiseStore[];
+}
+
+export interface FranchiseCommissionRecord {
+  id: string;
+  franchise_id: string;
+  store_id: string;
+  store_name: string;
+  store_logo?: string | null;
+  month: string;
+  commission_type: FranchiseCommissionType;
+  percent: number;
+  slabs_snapshot: FranchiseCommissionSlab[];
+  net_food_sales: number;
+  pos_net_food_sales: number;
+  sopzy_net_food_sales: number;
+  order_count: number;
+  pos_order_count: number;
+  sopzy_order_count: number;
+  commission_amount: number;
+  computed_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface FranchiseCommissionSummary {
+  month: string;
+  stores_count: number;
+  net_food_sales: number;
+  pos_net_food_sales: number;
+  sopzy_net_food_sales: number;
+  order_count: number;
+  commission_amount: number;
+}
+
+export interface FranchiseCommissionReport {
+  items: FranchiseCommissionRecord[];
+  summary: FranchiseCommissionSummary;
+}
+
+export interface FranchiseCreatePayload {
+  name: string;
+  owner_name?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  logo?: string | null;
+  status?: boolean;
+  admin_username: string;
+  admin_password: string;
+}
+
+export interface FranchiseUpdatePayload {
+  name?: string;
+  owner_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  logo?: string | null;
+  status?: boolean;
+}
+
+export interface FranchiseOrderSummary {
+  _id: string;
+  order_id?: string | null;
+  store: string;
+  user_id?: string | null;
+  customer_phone?: string | null;
+  items: { item_id: string; item_name: string; item_price: number; quantity: number; row_total: number }[];
+  subtotal?: number | null;
+  delivery_fee?: number;
+  gst_percent?: number;
+  gst_amount?: number;
+  gst_inclusive?: boolean;
+  gst_exempt?: boolean;
+  discount_amount?: number;
+  coupon_code?: string | null;
+  coupon_amount?: number;
+  refunded_amount?: number;
+  order_total: number;
+  payment_method?: string;
+  status: string;
+  order_type: string;
+  payment_status: string;
+  created_at?: string | null;
+  taken_by_name?: string | null;
+  is_split_payment?: boolean;
+  cash_amount?: number | null;
+  upi_amount?: number | null;
+}
+
 // Store types
 export type StoreType = "tea_shop" | "restaurant" | "cafe" | "theatre" | "food_court";
 
@@ -69,9 +211,9 @@ export interface Store {
   id?: string;
   name: string;
   type: StoreType;
-  email: string;
+  email?: string;
   phone: string;
-  gstin: string;
+  gstin?: string;
   fssai_number?: string;
   logo: string;
   address: string;
@@ -96,19 +238,28 @@ export interface Store {
   auto_qr?: boolean;
   show_in_app?: boolean | null;
   pure_veg?: boolean;
+  gst_reports_enabled?: boolean;
+  settlements_enabled?: boolean;
+  sopzy_orders_enabled?: boolean;
+  pages_enabled?: boolean;
   court_code?: string | null;
   food_court_id?: string | null;
   revenue_percent?: number;
   approval?: string;
+  franchise_id?: string | null;
+  franchise_name?: string | null;
+  franchise_commission_type?: FranchiseCommissionType | null;
+  franchise_commission_percent?: number;
+  franchise_commission_slabs?: FranchiseCommissionSlab[];
   created_at?: string;
   updated_at?: string;
 }
 
 export interface CreateStorePayload {
   name: string;
-  email: string;
+  email?: string;
   phone: string;
-  gstin: string;
+  gstin?: string;
   fssai_number?: string;
   logo?: string;
   address: string;
@@ -121,6 +272,10 @@ export interface CreateStorePayload {
   approval?: string | null;
   lat?: number | null;
   lng?: number | null;
+  franchise_id?: string | null;
+  franchise_commission_type?: FranchiseCommissionType | null;
+  franchise_commission_percent?: number | null;
+  franchise_commission_slabs?: FranchiseCommissionSlab[];
   subscription?: {
     plan_slug: string;
     billing_cycle: string;
@@ -130,6 +285,16 @@ export interface CreateStorePayload {
 export interface CreateStoreResponse {
   id: string;
   message: string;
+}
+
+export interface MenuImportResult {
+  message: string;
+  store_id: string;
+  results: {
+    categories_imported: number;
+    items_imported: number;
+    errors: string[];
+  };
 }
 
 // Menu types
@@ -396,7 +561,7 @@ export interface CreateBannerPayload {
   active?: boolean;
 }
 
-export type AdPlacement = "sidebar" | "top" | "stores" | "customer_popup";
+export type AdPlacement = "sidebar" | "top" | "stores" | "customer_popup" | "website_popup";
 export type AdMediaType = "image" | "video";
 
 export interface Ad {
@@ -405,6 +570,7 @@ export interface Ad {
   media_type: AdMediaType;
   media_url: string;
   title: string;
+  link_url?: string | null;
   active: boolean;
   created_at?: string;
   updated_at?: string;
@@ -415,6 +581,7 @@ export interface CreateAdPayload {
   media_type: AdMediaType;
   media_url: string;
   title?: string;
+  link_url?: string | null;
   active?: boolean;
 }
 
@@ -704,16 +871,20 @@ export interface LoginResponse {
 
 // Roles — backend returns an explicit `role`; legacy admins derive from the booleans.
 // No `customer` role: customers never authenticate.
-export type UserRole = "super_admin" | "store_admin" | "captain" | "kot";
+export type UserRole = "super_admin" | "store_admin" | "franchise_admin" | "captain" | "kot";
 export type StaffRole = "captain" | "kot";
 
 export interface UserProfile {
+  id?: string;
   _id: string;
   email: string;
   username?: string;
+  name?: string | null;
   role?: UserRole;
   is_store_admin: boolean;
   is_super_admin: boolean;
+  is_franchise_admin?: boolean;
+  franchise_id?: string | null;
   store?: string | Store;
 }
 

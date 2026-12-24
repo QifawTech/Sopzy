@@ -10,6 +10,7 @@ from app.models.schemas import (
     MenuItemCreate,
     MenuItemUpdate,
 )
+from app.services.media_service import cleanup_media_url
 from app.utils.images import reject_inline_image
 
 
@@ -164,11 +165,14 @@ async def update_menu_item(item_id: str, item_data: MenuItem) -> MenuItem:
     if not existing_item:
         raise HTTPException(status_code=404, detail="Menu item not found")
 
+    old_image = existing_item.image
     update_data = item_data.model_dump(exclude_unset=True, exclude={"id"})
     for key, value in update_data.items():
         setattr(existing_item, key, value)
     existing_item.updated_at = datetime.now(UTC)
     await existing_item.save()
+    if old_image != existing_item.image:
+        await cleanup_media_url(old_image)
 
     return existing_item
 
@@ -209,10 +213,13 @@ async def patch_menu_item(item_id: str, updates: MenuItemUpdate) -> MenuItem:
             status_code=400, detail="BOGO needs buy X and get Y",
         )
 
+    old_image = existing_item.image
     for key, value in update_data.items():
         setattr(existing_item, key, value)
     existing_item.updated_at = datetime.now(UTC)
     await existing_item.save()
+    if old_image != existing_item.image:
+        await cleanup_media_url(old_image)
 
     return existing_item
 
@@ -221,7 +228,9 @@ async def delete_menu_item(item_id: str) -> None:
     item = await MenuItem.find_one(MenuItem.id == PydanticObjectId(item_id))
     if not item:
         raise HTTPException(status_code=404, detail="Menu item not found")
+    image = item.image
     await item.delete()
+    await cleanup_media_url(image)
 
 
 async def delete_menu_category(category_id: str) -> None:

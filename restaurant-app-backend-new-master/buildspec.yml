@@ -9,8 +9,8 @@ phases:
   pre_build:
     commands:
       - echo Logging in to Amazon ECR...
-      - aws ecr get-login-password --region ap-south-2 | docker login --username AWS --password-stdin 359238618631.dkr.ecr.ap-south-2.amazonaws.com
-      - REPOSITORY_URI=359238618631.dkr.ecr.ap-south-2.amazonaws.com/restaurant-app-backend
+      - aws ecr get-login-password --region ap-south-2 | docker login --username AWS --password-stdin 053672718028.dkr.ecr.ap-south-2.amazonaws.com
+      - REPOSITORY_URI=053672718028.dkr.ecr.ap-south-2.amazonaws.com/restaurant-app-backend
       - TIMESTAMP=$(date -u +%Y%m%d%H%M%S)
       # Use the IMAGE_TAG passed via --environment-variables-override when present.
       # (The CodeBuild project default is "latest", so treat that as "not set".)

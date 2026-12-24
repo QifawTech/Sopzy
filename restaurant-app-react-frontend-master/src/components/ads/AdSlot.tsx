@@ -11,28 +11,42 @@ interface AdSlotProps {
 }
 
 function AdMedia({ ad, className }: { ad: Ad; className?: string }) {
+  const media = ad.media_type === "video" ? (
+    <video
+      key={ad._id}
+      src={ad.media_url}
+      autoPlay
+      muted
+      playsInline
+      loop
+      className="h-full w-full object-cover"
+    />
+  ) : (
+    <img
+      key={ad._id}
+      src={ad.media_url}
+      alt={ad.title || "Advertisement"}
+      className="h-full w-full object-cover"
+    />
+  );
+
   return (
     <div
       className={cn("relative overflow-hidden rounded-lg bg-navy", className)}
       aria-label={ad.title || "Advertisement"}
     >
-      {ad.media_type === "video" ? (
-        <video
-          key={ad._id}
-          src={ad.media_url}
-          autoPlay
-          muted
-          playsInline
-          loop
-          className="h-full w-full object-cover"
-        />
+      {ad.link_url ? (
+        <a
+          href={ad.link_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block h-full w-full"
+          title={ad.title || undefined}
+        >
+          {media}
+        </a>
       ) : (
-        <img
-          key={ad._id}
-          src={ad.media_url}
-          alt={ad.title || "Advertisement"}
-          className="h-full w-full object-cover"
-        />
+        media
       )}
     </div>
   );

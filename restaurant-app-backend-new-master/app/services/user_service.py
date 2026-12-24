@@ -13,6 +13,7 @@ from app.core.security import (
 )
 from app.models.database import User, UserRole
 from app.models.schemas import UserCreate
+from app.services.media_service import cleanup_media_url
 
 STAFF_ROLES: tuple[UserRole, ...] = ("captain", "kot")
 
@@ -222,4 +223,6 @@ async def set_user_active(user: User, is_active: bool) -> User:
 
 
 async def delete_user(user: User) -> None:
+    profile_image = user.profile_image
     await user.delete()
+    await cleanup_media_url(profile_image)

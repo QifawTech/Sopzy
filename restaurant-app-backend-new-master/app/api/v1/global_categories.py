@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app.api.dependencies import require_roles
 from app.models.database import GlobalCategory, User
+from app.services.media_service import cleanup_media_url
 
 router = APIRouter()
 
@@ -65,6 +66,7 @@ async def patch_global_category(
     cat = await GlobalCategory.get(cat_id)
     if cat is None:
         raise HTTPException(status_code=404, detail="Not found")
+    old_image = cat.image
     if data.name is not None and data.name.strip():
         cat.name = data.name.strip()
     if data.image is not None:
@@ -73,6 +75,8 @@ async def patch_global_category(
         cat.active = data.active
     cat.updated_at = datetime.utcnow()
     await cat.save()
+    if old_image != cat.image:
+        await cleanup_media_url(old_image)
     return {"message": "Category updated"}
 
 
@@ -84,7 +88,9 @@ async def delete_global_category(
     cat = await GlobalCategory.get(cat_id)
     if cat is None:
         raise HTTPException(status_code=404, detail="Not found")
+    image = cat.image
     await cat.delete()
+    await cleanup_media_url(image)
     return {"message": "Category deleted"}
 
 

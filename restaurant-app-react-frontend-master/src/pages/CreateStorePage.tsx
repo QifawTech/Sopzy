@@ -211,11 +211,9 @@ export default function CreateStorePage() {
   const validateStep2 = (): boolean => {
     const errs: Record<string, string> = {};
     if (!formData.name.trim()) errs.name = "Store name is required";
-    if (!formData.email.trim()) errs.email = "Email is required";
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errs.email = "Invalid email format";
+    if (formData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errs.email = "Invalid email format";
     if (uiType === "food_court_counter" && !courtLinked) errs.courtCode = "Check code and tap Yes";
     if (!isCounterJoin) {
-      if (!formData.fssai_number.trim()) errs.fssai_number = "FSSAI number is required";
       if (!formData.address.trim()) errs.address = "Address is required";
     }
     setErrors(errs);
@@ -489,7 +487,7 @@ export default function CreateStorePage() {
                   {!isCounterJoin && (
                   <div>
                     <label className="block text-sm font-medium text-heading mb-1.5">GSTIN</label>
-                    <input type="text" value={formData.gstin} onChange={(e) => handleChange("gstin", e.target.value)} placeholder="Optional" className={inputClass} />
+                    <input type="text" value={formData.gstin} onChange={(e) => handleChange("gstin", e.target.value)} placeholder="Optional" maxLength={15} className={inputClass} />
                   </div>
                   )}
                 </div>
@@ -524,15 +522,15 @@ export default function CreateStorePage() {
 
                 {!isCounterJoin && (
                 <div>
-                  <label className="block text-sm font-medium text-heading mb-1.5">FSSAI Number <span className="text-danger">*</span></label>
-                  <input type="text" value={formData.fssai_number} onChange={(e) => handleChange("fssai_number", e.target.value)} placeholder="14-digit FSSAI license number" className={inputClass} />
+                  <label className="block text-sm font-medium text-heading mb-1.5">FSSAI Number</label>
+                  <input type="text" value={formData.fssai_number} onChange={(e) => handleChange("fssai_number", e.target.value)} placeholder="14-digit FSSAI license number (optional)" maxLength={14} className={inputClass} />
                   {errors.fssai_number && <p className="text-danger text-xs mt-1">{errors.fssai_number}</p>}
                 </div>
                 )}
 
                 <div>
-                  <label className="block text-sm font-medium text-heading mb-1.5">Email <span className="text-danger">*</span></label>
-                  <input type="email" value={formData.email} onChange={(e) => handleChange("email", e.target.value)} placeholder="store@example.com" className={inputClass} />
+                  <label className="block text-sm font-medium text-heading mb-1.5">Email</label>
+                  <input type="email" value={formData.email} onChange={(e) => handleChange("email", e.target.value)} placeholder="store@example.com (optional)" className={inputClass} />
                   {errors.email && <p className="text-danger text-xs mt-1">{errors.email}</p>}
                 </div>
 

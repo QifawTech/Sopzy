@@ -7,6 +7,7 @@ import {
   ShoppingCart,
   ClipboardList,
   Store,
+  Building2,
   CreditCard,
   Bike,
   LayoutGrid,
@@ -28,6 +29,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { storeApi } from "@/lib/api";
+import { featureKeyForPath, readStoredFeatureFlags, storeFeatureFlags } from "@/lib/storeFeatures";
+import type { StoreFeatureKey } from "@/lib/storeFeatures";
 import { getRole } from "@/lib/permissions";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { AdSlot } from "@/components/ads/AdSlot";
@@ -47,6 +50,7 @@ interface MenuGroup {
 
 const storeAdminMenu: MenuGroup[] = [
   { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/store-admin/dashboard" },
+  { label: "POS", icon: <ShoppingCart size={18} />, path: "/store-admin/create-order" },
   { label: "GST Reports", icon: <FileSpreadsheet size={18} />, path: "/store-admin/gst-reports" },
   { label: "Settlements", icon: <Wallet size={18} />, path: "/store-admin/settlements" },
   {
@@ -60,7 +64,6 @@ const storeAdminMenu: MenuGroup[] = [
   { label: "POS Orders", icon: <ClipboardList size={18} />, path: "/store-admin/orders" },
   { label: "Sopzy Orders", icon: <ClipboardList size={18} />, path: "/store-admin/sopzy-orders" },
   { label: "Banners", icon: <ImageIcon size={18} />, path: "/store-admin/banners" },
-  { label: "POS", icon: <ShoppingCart size={18} />, path: "/store-admin/create-order" },
   { label: "Pages", icon: <FileText size={18} />, path: "/store-admin/pages" },
 ];
 
@@ -72,9 +75,9 @@ const theatreScreensMenuItem: MenuGroup = {
 
 const hallMenu: MenuGroup[] = [
   { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/store-admin/hall" },
+  { label: "POS", icon: <ShoppingCart size={18} />, path: "/store-admin/hall/desk" },
   { label: "GST Reports", icon: <FileSpreadsheet size={18} />, path: "/store-admin/gst-reports" },
   { label: "Settlements", icon: <Wallet size={18} />, path: "/store-admin/settlements" },
-  { label: "POS", icon: <ShoppingCart size={18} />, path: "/store-admin/hall/desk" },
   { label: "Orders", icon: <ClipboardList size={18} />, path: "/store-admin/hall/tokens" },
   { label: "Sopzy Orders", icon: <ClipboardList size={18} />, path: "/store-admin/hall/app-orders" },
   { label: "Counters", icon: <Store size={18} />, path: "/store-admin/hall/counters" },
@@ -116,6 +119,7 @@ const kotMenu: MenuGroup[] = [
 const superAdminMenu: MenuGroup[] = [
   { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/admin/dashboard" },
   { label: "Stores", icon: <Store size={18} />, path: "/admin/stores" },
+  { label: "Franchises", icon: <Building2 size={18} />, path: "/admin/franchises" },
   { label: "Customers", icon: <User size={18} />, path: "/admin/customers" },
   { label: "Plans", icon: <CreditCard size={18} />, path: "/admin/plans" },
   { label: "Banners", icon: <ImageIcon size={18} />, path: "/admin/banners" },
@@ -125,6 +129,12 @@ const superAdminMenu: MenuGroup[] = [
   { label: "Settlements", icon: <Wallet size={18} />, path: "/admin/settlements" },
   { label: "Referrals", icon: <Gift size={18} />, path: "/admin/referrals" },
   { label: "Ads", icon: <Megaphone size={18} />, path: "/admin/ads" },
+];
+
+const franchiseAdminMenu: MenuGroup[] = [
+  { label: "Dashboard", icon: <LayoutDashboard size={18} />, path: "/franchise-admin/dashboard" },
+  { label: "Stores", icon: <Store size={18} />, path: "/franchise-admin/stores" },
+  { label: "Commissions", icon: <Wallet size={18} />, path: "/franchise-admin/commissions" },
 ];
 
 interface SidebarProps {
@@ -154,6 +164,8 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
   const userName = parsedUser.username || "User";
 
   const role = getRole();
+  const isFranchiseAdmin = role === "franchise_admin";
+  const franchiseName = localStorage.getItem("franchise_name") || "Franchise Admin";
   const storeType = (() => {
     try {
       const raw = localStorage.getItem("store");
@@ -185,12 +197,23 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
       return true;
     }
   });
+  const [featureFlags, setFeatureFlags] = useState<Record<StoreFeatureKey, boolean>>(() => readStoredFeatureFlags());
+  const [storeLogo, setStoreLogo] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem("store");
+      return JSON.parse(raw || "{}")?.logo || "";
+    } catch {
+      return "";
+    }
+  });
 
   useEffect(() => {
     if (!isStoreAdmin || !storeId) return;
     storeApi.getById(storeId)
       .then((s) => {
         setPosEnabled(s.pos_enabled !== false);
+        setFeatureFlags(storeFeatureFlags(s));
+        setStoreLogo(s.logo || "");
         try { localStorage.setItem("store", JSON.stringify(s)); } catch { /* ignore */ }
       })
       .catch(() => {});
@@ -211,6 +234,8 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
       .then((s) => {
         setAllowCaptainPrint(!!s.allow_captain_print);
         setPosEnabled(s.pos_enabled !== false);
+        setFeatureFlags(storeFeatureFlags(s));
+        setStoreLogo(s.logo || "");
         try { localStorage.setItem("store", JSON.stringify(s)); } catch { /* ignore */ }
       })
       .catch(() => {});
@@ -267,9 +292,13 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
           ),
           ...(isCounter ? [] : [staffMenuItem]),
         ]
-      : isTheatre
-        ? [...noPos(foodMenu), theatreScreensMenuItem]
-        : noPos(foodMenu);
+      : isTeaShop
+        ? noPos(foodMenu).map((m) =>
+            m.path === "/store-admin/create-order" ? { ...m, path: "/restaurant/pos" } : m
+          )
+        : isTheatre
+          ? [...noPos(foodMenu), theatreScreensMenuItem]
+          : noPos(foodMenu);
   const appOnlyMenu = (base: MenuGroup[]): MenuGroup[] => {
     if (posEnabled) return base;
     return base
@@ -280,17 +309,28 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
           : m
       );
   };
+  const isPathAllowed = (path?: string): boolean => {
+    if (!path) return true;
+    const key = featureKeyForPath(path);
+    return key ? featureFlags[key] : true;
+  };
+  const filterFeatures = (base: MenuGroup[]): MenuGroup[] =>
+    base
+      .map((m) => ({ ...m, children: m.children?.filter((c) => isPathAllowed(c.path)) }))
+      .filter((m) => isPathAllowed(m.path));
   const menuGroups: MenuGroup[] = isSuperAdmin
     ? superAdminMenu
-    : isStoreAdmin
-      ? appOnlyMenu(storeMenu)
-      : role === "captain"
-        ? posEnabled
-          ? captainMenu
-          : []
-        : role === "kot"
-          ? kotMenu
-          : [];
+    : isFranchiseAdmin
+      ? franchiseAdminMenu
+      : isStoreAdmin
+        ? filterFeatures(appOnlyMenu(storeMenu))
+        : role === "captain"
+          ? posEnabled
+            ? captainMenu
+            : []
+          : role === "kot"
+            ? kotMenu
+            : [];
 
   const isMobile = (): boolean => window.innerWidth < 1024;
 
@@ -302,6 +342,9 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
     localStorage.removeItem("refresh_token");
     localStorage.removeItem("is_store_admin");
     localStorage.removeItem("is_super_admin");
+    localStorage.removeItem("is_franchise_admin");
+    localStorage.removeItem("franchise_id");
+    localStorage.removeItem("franchise_name");
     localStorage.removeItem("store");
     localStorage.removeItem("store_id");
     localStorage.removeItem("store_name");
@@ -331,6 +374,8 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
     ["/store-admin/hall/orders/", "/store-admin/hall/tokens"],
     ["/store-admin/counter-orders/", "/store-admin/counter-orders"],
     ["/store-admin/hall/counter/", "/store-admin/hall/desk"],
+    ["/admin/franchise/", "/admin/franchises"],
+    ["/franchise-admin/stores/", "/franchise-admin/stores"],
   ];
   const isActive = (path: string): boolean => {
     if (location.pathname === path) return true;
@@ -368,7 +413,7 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
 
         <div className="px-3 pt-4 pb-2">
           <div className="text-[12px] font-medium text-gray-400 tracking-wider px-2 mb-2">
-            {isSuperAdmin ? "Admin" : storeName}
+            {isSuperAdmin ? "Admin" : isFranchiseAdmin ? franchiseName : storeName}
           </div>
         </div>
 
@@ -429,8 +474,12 @@ export function Sidebar({ collapsed, onClose }: SidebarProps) {
             onClick={() => setShowUserMenu(!showUserMenu)}
             className="w-full flex items-center gap-3 px-2.5 py-2 rounded-md hover:bg-navy-light transition-colors"
           >
-            <div className="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center text-black text-sm font-medium shrink-0">
-              {userName.charAt(0).toUpperCase()}
+            <div className="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center text-black text-sm font-medium shrink-0 overflow-hidden">
+              {storeLogo ? (
+                <img src={storeLogo} alt={storeName} className="w-full h-full object-cover" />
+              ) : (
+                userName.charAt(0).toUpperCase()
+              )}
             </div>
             <div className="flex-1 text-left min-w-0">
               <p className="text-sm font-medium text-white truncate">{userName}</p>

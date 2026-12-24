@@ -196,6 +196,8 @@ const CaptainPosPage: React.FC = () => {
   }, [storeId, storeType]);
   const isRestaurant = storeType === "restaurant";
   const isCafe = storeType === "cafe";
+  const isTeaShop = storeType === "tea_shop";
+  const isQuickServe = isCafe || isTeaShop;
   const [serviceMethod, setServiceMethod] = useState<"dine_in" | "takeaway">("dine_in");
   const [tableNumber, setTableNumber] = useState("");
   // Print toggles saved per store by admin in Account > Printer.
@@ -1359,7 +1361,7 @@ const CaptainPosPage: React.FC = () => {
                       )}
                     </div>
                   )}
-                  {!payTarget && !targetOrder && (
+                  {!isTeaShop && !payTarget && !targetOrder && (
                   <div className="space-y-1.5">
                     <label className="block text-sm font-medium text-heading">
                       Customer Mobile <span className="text-xs text-subtle">(optional)</span>
@@ -1404,7 +1406,7 @@ const CaptainPosPage: React.FC = () => {
                         <span className="font-medium text-heading">Exempt</span>
                       </div>
                     )}
-                    {(!isRestaurant || payTarget) && (
+                    {(!isRestaurant || payTarget) && !isTeaShop && (
                       <div className="space-y-1.5 pt-1">
                         <div className="flex items-center justify-between gap-2">
                           <label className="text-sm text-subtle">Discount (Rs)</label>
@@ -1658,7 +1660,7 @@ const CaptainPosPage: React.FC = () => {
         </div>
       )}
 
-      {panel === "list" && (isRestaurant || isCafe) && openOrders.length > 0 && (
+      {panel === "list" && (isRestaurant || isCafe || isTeaShop) && openOrders.length > 0 && (
         <div className="mt-4 shrink-0">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-sm font-semibold text-heading">Running Orders</h3>
@@ -1684,7 +1686,7 @@ const CaptainPosPage: React.FC = () => {
                   </p>
                   <p className="text-xs text-subtle">{o.order_id} · {formatCurrency(o.order_total)}</p>
                   <span className={`inline-block mt-1 px-2 py-px text-[11px] font-medium rounded-full capitalize ${badge}`}>{o.status}</span>
-                  {isCafe && (o.items ?? []).length > 0 && (
+                  {isQuickServe && (o.items ?? []).length > 0 && (
                     <div className="mt-1.5 space-y-0.5 border-t border-card-border pt-1.5">
                       {(o.items ?? []).map((item, idx) => (
                         <p key={idx} className="text-xs font-medium text-heading">
@@ -1705,7 +1707,7 @@ const CaptainPosPage: React.FC = () => {
                       <p className="text-[11px] text-subtle truncate">
                         {o.restaurant_service?.location?.address || "Delivery"} · {o.customer_phone || "no phone"}
                       </p>
-                      {isCafe && (o.status === "pending" || o.status === "confirmed") && (
+                      {isQuickServe && (o.status === "pending" || o.status === "confirmed") && (
                         <button
                           onClick={(e) => { e.stopPropagation(); openPrepAccept(o); }}
                           disabled={isProcessing}
@@ -1714,7 +1716,7 @@ const CaptainPosPage: React.FC = () => {
                           Accept Order
                         </button>
                       )}
-                      {isCafe && o.status === "preparing" && (
+                      {isQuickServe && o.status === "preparing" && (
                         <button
                           onClick={(e) => { e.stopPropagation(); void handleStatusUpdate(o.order_id, "ready"); }}
                           disabled={isProcessing}
@@ -1723,7 +1725,7 @@ const CaptainPosPage: React.FC = () => {
                           Mark Ready
                         </button>
                       )}
-                      {isCafe && ["pending", "confirmed", "preparing", "ready"].includes(o.status) && (
+                      {isQuickServe && ["pending", "confirmed", "preparing", "ready"].includes(o.status) && (
                         <button
                           onClick={(e) => { e.stopPropagation(); void handleReject(o.order_id); }}
                           disabled={isProcessing}
@@ -1780,7 +1782,7 @@ const CaptainPosPage: React.FC = () => {
                       )}
                     </div>
                   )}
-                  {(cooking || (isCafe && ["pending", "confirmed", "preparing"].includes(o.status))) && o.restaurant_service?.method !== "delivery" && (
+                  {(cooking || (isQuickServe && ["pending", "confirmed", "preparing"].includes(o.status))) && o.restaurant_service?.method !== "delivery" && (
                     <span
                       role="button"
                       tabIndex={0}

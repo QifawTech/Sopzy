@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Film, Image as ImageIcon, Loader2, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, Film, Image as ImageIcon, Loader2, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
@@ -12,6 +12,7 @@ const slotLabels: Record<AdPlacement, string> = {
   top: "Top bar",
   stores: "Stores page",
   customer_popup: "Customer app popup",
+  website_popup: "Website home popup",
 };
 
 export default function AdsPage() {
@@ -64,7 +65,7 @@ export default function AdsPage() {
         <div>
           <h1 className="text-2xl font-semibold text-heading">Ads</h1>
           <p className="text-sm text-subtle mt-1">
-            Image and video ads shown inside the admin panel or customer app.
+            Image and video ads shown inside the admin panel, customer app or website home popup.
           </p>
         </div>
         <button
@@ -103,6 +104,17 @@ export default function AdsPage() {
                       <span>·</span>
                       <span>{slotLabels[ad.slot]}</span>
                     </div>
+                    {ad.link_url && (
+                      <a
+                        href={ad.link_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex max-w-full items-center gap-1 text-xs text-coral hover:underline"
+                      >
+                        <ExternalLink size={12} className="shrink-0" />
+                        <span className="truncate">{ad.link_url}</span>
+                      </a>
+                    )}
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${

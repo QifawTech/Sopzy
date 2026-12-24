@@ -8,6 +8,7 @@ import { PricingSection } from "@/components/landing/PricingSection";
 import { ContactSection } from "@/components/landing/ContactSection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { ScrollToTopButton } from "@/components/shared/ScrollToTopButton";
+import { WebsitePopupAd } from "@/components/ads/WebsitePopupAd";
 
 export default function LandingPage() {
   const { hash } = useLocation();
@@ -32,6 +33,7 @@ export default function LandingPage() {
       {/* <CtaSection /> */}
       <LandingFooter />
       <ScrollToTopButton />
+      <WebsitePopupAd />
     </div>
   );
 }

@@ -8,6 +8,7 @@ from app.models.schemas import (
     DeliveryPaySettings,
     PartnerLocationUpdate,
 )
+from app.services.media_service import cleanup_media_url
 from app.services.order_service import (
     accept_delivery_request,
     complete_delivery,
@@ -202,6 +203,7 @@ async def update_my_delivery_profile(
     current_user: User = Depends(require_roles("delivery_partner")),
 ) -> dict:
     partner = await _get_my_partner(current_user)
+    old_profile_image = partner.profile_image
     if data.name is not None:
         partner.name = data.name
     if data.phone is not None:
@@ -216,6 +218,8 @@ async def update_my_delivery_profile(
 
     partner.updated_at = datetime.now(UTC)
     await partner.save()
+    if old_profile_image != partner.profile_image:
+        await cleanup_media_url(old_profile_image)
     return {"message": "Profile updated"}
 
 

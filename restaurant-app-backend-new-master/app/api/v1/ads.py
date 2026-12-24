@@ -16,6 +16,7 @@ from app.services.ad_service import (
     list_admin_ads,
     patch_ad,
     public_customer_popup_ads,
+    public_website_popup_ads,
 )
 
 router = APIRouter()
@@ -41,6 +42,7 @@ def _to_ad(ad: Ad) -> AdResponse:
         media_type=ad.media_type,
         media_url=ad.media_url,
         title=ad.title,
+        link_url=ad.link_url,
         active=ad.active,
         created_at=ad.created_at,
         updated_at=ad.updated_at,
@@ -102,9 +104,14 @@ async def list_customer_popup_ads() -> list[AdResponse]:
     return [_to_ad(ad) for ad in await public_customer_popup_ads()]
 
 
+@router.get("/ads/website-popup", response_model=list[AdResponse])
+async def list_website_popup_ads() -> list[AdResponse]:
+    return [_to_ad(ad) for ad in await public_website_popup_ads()]
+
+
 @router.get("/ads/active", response_model=list[AdResponse])
 async def list_visible_ads(
-    slot: str | None = Query(None, pattern=r"^(sidebar|top|stores|customer_popup)$"),
+    slot: str | None = Query(None, pattern=r"^(sidebar|top|stores|customer_popup|website_popup)$"),
     _: User = Depends(get_current_active_user),
 ) -> list[AdResponse]:
     return [_to_ad(ad) for ad in await list_active_ads(slot)]

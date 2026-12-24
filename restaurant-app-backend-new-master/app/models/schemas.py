@@ -5,6 +5,7 @@ from beanie import PydanticObjectId
 from pydantic import BaseModel, EmailStr, Field
 
 from app.models.database import (
+    FranchiseCommissionSlab,
     MenuItemAddOn,
     MenuItemVariant,
     OrderStatus,
@@ -46,8 +47,10 @@ class UserResponse(BaseModel):
     is_verified: bool
     is_store_admin: bool
     is_super_admin: bool
+    is_franchise_admin: bool = False
     role: str | None = None
     store: str | None = None
+    franchise_id: str | None = None
     profile_image: str | None = None
     created_at: datetime | None = None
 
@@ -253,15 +256,15 @@ class StoreSubscriptionCreate(BaseModel):
 
 class StoreCreate(BaseModel):
     name: str
-    email: str
+    email: str | None = Field("", max_length=254)
     address: str
     phone: str
-    gstin: str
-    fssai_number: str
+    gstin: str | None = Field("", max_length=15)
+    fssai_number: str | None = Field("", max_length=14)
     logo: str | None = None
     type: str
     admin_username: str
-    admin_password: str
+    admin_password: str = Field(..., min_length=8, max_length=128)
     status: bool = True
     pos_enabled: bool = True
     lat: float | None = Field(None, ge=-90, le=90)
@@ -270,6 +273,10 @@ class StoreCreate(BaseModel):
         default_factory=StoreSubscriptionCreate
     )
     court_code: str | None = None
+    franchise_id: str | None = None
+    franchise_commission_type: Literal["fixed", "slab"] | None = None
+    franchise_commission_percent: float | None = Field(None, ge=0, le=100)
+    franchise_commission_slabs: list[FranchiseCommissionSlab] = Field(default_factory=list)
 
 
 class StoreUpdate(BaseModel):
@@ -277,11 +284,11 @@ class StoreUpdate(BaseModel):
     email: str | None = None
     address: str | None = None
     phone: str | None = None
-    gstin: str | None = None
-    fssai_number: str | None = None
+    gstin: str | None = Field(None, max_length=15)
+    fssai_number: str | None = Field(None, max_length=14)
     logo: str | None = None
     type: str | None = None
-    admin_password: str | None = None
+    admin_password: str | None = Field(None, min_length=8, max_length=128)
     status: bool | None = None
     pos_enabled: bool | None = None
     store_url: str | None = None
@@ -303,6 +310,46 @@ class StoreUpdate(BaseModel):
     auto_qr: bool | None = None
     show_in_app: bool | None = None
     pure_veg: bool | None = None
+    gst_reports_enabled: bool | None = None
+    settlements_enabled: bool | None = None
+    sopzy_orders_enabled: bool | None = None
+    pages_enabled: bool | None = None
+    franchise_id: str | None = None
+    franchise_commission_type: Literal["fixed", "slab"] | None = None
+    franchise_commission_percent: float | None = Field(None, ge=0, le=100)
+    franchise_commission_slabs: list[FranchiseCommissionSlab] | None = None
+
+
+class FranchiseCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=150)
+    owner_name: str | None = Field(None, max_length=150)
+    phone: str | None = Field(None, max_length=20)
+    email: str | None = Field(None, max_length=254)
+    address: str | None = Field(None, max_length=500)
+    logo: str | None = None
+    status: bool = True
+    admin_username: str = Field(..., min_length=3, max_length=50)
+    admin_password: str = Field(..., min_length=8, max_length=128)
+
+
+class FranchiseUpdate(BaseModel):
+    name: str | None = Field(None, min_length=2, max_length=150)
+    owner_name: str | None = Field(None, max_length=150)
+    phone: str | None = Field(None, max_length=20)
+    email: str | None = Field(None, max_length=254)
+    address: str | None = Field(None, max_length=500)
+    logo: str | None = None
+    status: bool | None = None
+
+
+class CommissionSlabIn(BaseModel):
+    min_amount: float = Field(0.0, ge=0)
+    max_amount: float | None = Field(None, ge=0)
+    percent: float = Field(0.0, ge=0, le=100)
+
+
+class AdminPasswordReset(BaseModel):
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class LocalFileImport(BaseModel):
@@ -905,18 +952,20 @@ class BannerPublicResponse(BaseModel):
 
 
 class AdCreate(BaseModel):
-    slot: str = Field("sidebar", pattern=r"^(sidebar|top|stores|customer_popup)$")
+    slot: str = Field("sidebar", pattern=r"^(sidebar|top|stores|customer_popup|website_popup)$")
     media_type: str = Field("image", pattern=r"^(image|video)$")
     media_url: str = Field(..., min_length=1, max_length=1000)
     title: str = Field("", max_length=120)
+    link_url: str | None = Field(None, max_length=1000)
     active: bool = True
 
 
 class AdUpdate(BaseModel):
-    slot: str | None = Field(None, pattern=r"^(sidebar|top|stores|customer_popup)$")
+    slot: str | None = Field(None, pattern=r"^(sidebar|top|stores|customer_popup|website_popup)$")
     media_type: str | None = Field(None, pattern=r"^(image|video)$")
     media_url: str | None = Field(None, min_length=1, max_length=1000)
     title: str | None = Field(None, max_length=120)
+    link_url: str | None = Field(None, max_length=1000)
     active: bool | None = None
 
 
@@ -926,6 +975,7 @@ class AdResponse(BaseModel):
     media_type: str
     media_url: str
     title: str
+    link_url: str | None = None
     active: bool
     created_at: datetime | None = None
     updated_at: datetime | None = None

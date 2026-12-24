@@ -5,7 +5,7 @@ from beanie import Document, Indexed, PydanticObjectId
 from pydantic import BaseModel, EmailStr, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
-UserRole = Literal["super_admin", "store_admin", "captain", "kot", "customer", "delivery_partner"]
+UserRole = Literal["super_admin", "store_admin", "franchise_admin", "captain", "kot", "customer", "delivery_partner"]
 
 
 class User(Document):
@@ -18,8 +18,10 @@ class User(Document):
     is_verified: bool = False
     is_store_admin: bool = False
     is_super_admin: bool = False
+    is_franchise_admin: bool = False
     role: UserRole | None = None
     store: PydanticObjectId | None = None
+    franchise_id: PydanticObjectId | None = None
     profile_image: str | None = None
     fcm_tokens: list[str] = Field(default_factory=list)
     refresh_token_hash: str | None = None
@@ -44,13 +46,36 @@ def resolve_role(
     return None
 
 
+class FranchiseCommissionSlab(BaseModel):
+    min_amount: float = Field(0.0, ge=0)
+    max_amount: float | None = Field(None, ge=0)
+    percent: float = Field(0.0, ge=0, le=100)
+
+
+class Franchise(Document):
+    name: str
+    owner_name: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    address: str | None = None
+    logo: str | None = None
+    status: bool = True
+    admin_username: str
+    admin_password: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    class Settings:
+        name = "franchises"
+
+
 class Store(Document):
     name: str
     store_id: str
-    email: str
+    email: str | None = None
     address: str
     phone: str
-    gstin: str
+    gstin: str | None = None
     fssai_number: str | None = None
     logo: str | None = None
     type: str
@@ -85,11 +110,51 @@ class Store(Document):
     show_in_app: bool | None = None
     # Pure veg badge on the app home card. Per-item is_veg stays independent.
     pure_veg: bool = False
+    # Store sidebar module switches (super admin toggles).
+    gst_reports_enabled: bool = True
+    settlements_enabled: bool = True
+    sopzy_orders_enabled: bool = True
+    pages_enabled: bool = True
+    # Franchise ownership (None = independent) and commission config.
+    franchise_id: PydanticObjectId | None = None
+    franchise_commission_type: str | None = None
+    franchise_commission_percent: float = 0.0
+    franchise_commission_slabs: list[FranchiseCommissionSlab] = Field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
     class Settings:
         name = "stores"
+
+
+class FranchiseCommission(Document):
+    franchise_id: PydanticObjectId
+    store_id: PydanticObjectId
+    store_name: str
+    month: str
+    commission_type: str
+    percent: float = 0.0
+    slabs_snapshot: list[FranchiseCommissionSlab] = Field(default_factory=list)
+    net_food_sales: float = 0.0
+    pos_net_food_sales: float = 0.0
+    sopzy_net_food_sales: float = 0.0
+    order_count: int = 0
+    pos_order_count: int = 0
+    sopzy_order_count: int = 0
+    commission_amount: float = 0.0
+    computed_at: datetime | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    class Settings:
+        name = "franchise_commissions"
+        indexes: ClassVar[list[IndexModel]] = [
+            IndexModel(
+                [("store_id", ASCENDING), ("month", ASCENDING)],
+                unique=True,
+                name="franchise_store_month_unique",
+            ),
+        ]
 
 
 class PaymentConfig(Document):
@@ -512,10 +577,11 @@ class Banner(Document):
 
 class Ad(Document):
     # Super-admin managed in-panel ads. Slots are fixed UI positions.
-    slot: Literal["sidebar", "top", "stores", "customer_popup"] = "sidebar"
+    slot: Literal["sidebar", "top", "stores", "customer_popup", "website_popup"] = "sidebar"
     media_type: Literal["image", "video"] = "image"
     media_url: str
     title: str = ""
+    link_url: str | None = None
     active: bool = True
     created_at: datetime | None = None
     updated_at: datetime | None = None

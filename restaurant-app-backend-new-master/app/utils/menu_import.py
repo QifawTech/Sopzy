@@ -42,13 +42,20 @@ class MenuImporter:
             return False
         return filename.lower().endswith((".csv", ".xlsx", ".xls"))
 
+    @staticmethod
+    def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            str(key).strip().lower().lstrip("\ufeff"): value
+            for key, value in row.items()
+        }
+
     async def _import_from_csv(self, content: bytes) -> dict[str, Any]:
-        content_str = content.decode("utf-8")
+        content_str = content.decode("utf-8-sig")
         lines = content_str.strip().split("\n")
         if not lines:
             raise HTTPException(status_code=400, detail="Empty file")
 
-        headers = [h.strip().lower() for h in lines[0].split(",")]
+        headers = [h.strip().lower().lstrip("\ufeff") for h in lines[0].split(",")]
 
         if "category_name" in headers and len(headers) == 1:
             return await self._import_categories_from_csv(content_str)
@@ -73,6 +80,7 @@ class MenuImporter:
         }
 
         for _sheet_name, df in df_dict.items():
+            df.columns = [str(c).strip().lower().lstrip("\ufeff") for c in df.columns]
             if "category_name" in df.columns and len(df.columns) == 1:
                 cat_result = await self._import_categories_from_dataframe(df)
                 results["categories_imported"] += cat_result["categories_imported"]
@@ -111,6 +119,7 @@ class MenuImporter:
 
         for row in reader:
             try:
+                row = self._normalize_row(row)
                 category_name = row.get("category_name", "").strip()
                 if not category_name:
                     continue
@@ -145,6 +154,7 @@ class MenuImporter:
 
         for row in reader:
             try:
+                row = self._normalize_row(row)
                 if await self._import_single_item(row):
                     items_imported += 1
             except Exception as e:

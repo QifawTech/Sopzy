@@ -70,6 +70,17 @@ async def get_current_super_admin(
     return user
 
 
+async def get_current_franchise_admin(
+    user: User = Depends(get_current_active_user),
+) -> User:
+    if not user.is_franchise_admin or not user.franchise_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Franchise admin access required",
+        )
+    return user
+
+
 def require_roles(
     *allowed: UserRole,
 ) -> Callable[[User], Awaitable[User]]:

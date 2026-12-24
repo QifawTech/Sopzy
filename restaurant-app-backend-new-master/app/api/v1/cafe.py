@@ -88,10 +88,10 @@ async def _get_cafe_order(order_id: str, current_user: User) -> Order:
             raise HTTPException(status_code=403, detail="Not authorized for this order")
 
     store = await Store.find_one(Store.id == order.store)
-    if store is None or store.type != "cafe":
+    if store is None or store.type not in ("cafe", "tea_shop"):
         raise HTTPException(
             status_code=400,
-            detail="This endpoint is only available for cafe type stores",
+            detail="This endpoint is only available for cafe and tea shop type stores",
         )
     return order
 
@@ -104,10 +104,10 @@ async def _get_cafe_store(current_user: User) -> Store:
         store = await Store.find_one(Store.id == PydanticObjectId(store_id))
     except Exception:
         store = None
-    if store is None or store.type != "cafe":
+    if store is None or store.type not in ("cafe", "tea_shop"):
         raise HTTPException(
             status_code=400,
-            detail="This endpoint is only available for cafe type stores",
+            detail="This endpoint is only available for cafe and tea shop type stores",
         )
     return store
 

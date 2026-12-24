@@ -64,8 +64,13 @@ export default function MenuPage() {
     if (!file) return;
     setIsImporting(true);
     try {
-      await storeApi.importMenuFile(storeId, file);
-      toast.success("Menu items imported successfully");
+      const imported = await storeApi.importMenuFile(storeId, file);
+      const { items_imported, categories_imported, errors } = imported.results;
+      if (errors?.length) {
+        toast.warning(`${items_imported} items, ${categories_imported} categories imported. ${errors.length} row(s) failed.`);
+      } else {
+        toast.success(`${items_imported} items, ${categories_imported} categories imported`);
+      }
       handleMutationSuccess();
     } catch (err) {
       const message =
